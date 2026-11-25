@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moomoo paper agent — dashboard</title>
+<script src="/static/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:#0e1217; --panel:#151b23; --panel2:#1b2330; --line:#26303d;
+    --text:#dbe3ee; --dim:#8b97a8; --accent:#4f9dff;
+    --green:#3ecf8e; --red:#ff6b6b; --amber:#f5b447; --blue:#5fb0ff; --violet:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .mono { font-family:ui-monospace, Consolas, "Cascadia Mono", monospace; }
+  header { position:sticky; top:0; z-index:10; background:#0b0f14ee; backdrop-filter:blur(6px);
+           border-bottom:1px solid var(--line); padding:14px 22px; }
+  .head-row { display:flex; flex-wrap:wrap; align-items:center; gap:18px 28px; max-width:1400px; margin:0 auto; }
+  .brand { font-weight:600; letter-spacing:.02em; }
+  .brand small { display:block; color:var(--dim); font-weight:400; font-size:12px; }
+  .kpi { display:flex; flex-direction:column; }
+  .kpi .label { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.08em; }
+  .kpi .value { font-size:19px; font-weight:600; font-family:ui-monospace, Consolas, monospace; }
+  .spacer { flex:1; }
+  button { background:var(--accent); color:#06121f; border:0; border-radius:6px; padding:8px 14px;
+           font-weight:600; cursor:pointer; font-size:13px; }
+  button:disabled { opacity:.5; cursor:wait; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  .stale { width:100%; max-width:1400px; margin:10px auto 0; background:#3a2a10; border:1px solid #6b4d16;
+           color:#f7d08a; padding:8px 12px; border-radius:6px; font-size:13px; }
+  .stale.ok { background:#10281f; border-color:#1f5138; color:#9fe5c4; }
+  nav { max-width:1400px; margin:14px auto 0; padding:0 22px; display:flex; gap:6px; }
+  nav button { padding:7px 16px; border-radius:6px; }
+  main { max-width:1400px; margin:0 auto; padding:16px 22px 40px; }
+  .grid { display:grid; gap:16px; }
+  .cols-2 { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); }
+  .cards-3 { grid-template-columns:repeat(3, minmax(0,1fr)); }
+  @media (max-width:1050px) { .cols-2, .cards-3 { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+  .card h2 { margin:0 0 4px; font-size:14px; letter-spacing:.03em; }
+  .card .sub { color:var(--dim); font-size:12px; margin-bottom:12px; }
+  .chart-wrap { position:relative; height:270px; }
+  .chart-wrap.small { height:170px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; color:var(--dim); font-weight:500; font-size:11px; text-transform:uppercase;
+       letter-spacing:.06em; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:7px 8px; border-bottom:1px solid #1d2531; vertical-align:top; }
+  tr:last-child td { border-bottom:0; }
+  td.num, th.num { text-align:right; font-family:ui-monospace, Consolas, monospace; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:600;
+           letter-spacing:.03em; white-space:nowrap; }
+  .b-APPROVED { background:#123527; color:var(--green); }
+  .b-REJECTED { background:#3a1717; color:var(--red); }
+  .b-NO_ACTION { background:#222a35; color:#a9b6c7; }
+  .b-MONITOR_OK { background:#12263d; color:var(--blue); }
+  .b-AUTH_FAILED { background:#3a2a10; color:var(--amber); }
+  .b-recon { background:#2a2140; color:var(--violet); }
+  .b-residue { background:#2a2a2a; color:#b9b9b9; }
+  .b-manual { background:#132c2c; color:#67d7d0; }
+  .bar { height:10px; border-radius:6px; background:#0c1015; border:1px solid #232c38; overflow:hidden; margin:6px 0 4px; }
+  .bar > span { display:block; height:100%; background:var(--green); }
+  .bar > span.warn { background:var(--amber); }
+  .bar > span.danger { background:var(--red); }
+  .limit { border-top:1px solid #1d2531; padding:12px 0; }
+  .limit:first-of-type { border-top:0; padding-top:2px; }
+  .limit .head { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; }
+  .limit .head b { font-weight:600; }
+  .limit .meta { color:var(--dim); font-size:11.5px; margin-top:2px; }
+  .empty { color:var(--dim); font-size:12.5px; padding:10px 2px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; align-items:center; }
+  .filters label { color:var(--dim); font-size:12px; }
+  select { background:var(--panel2); color:var(--text); border:1px solid var(--line);
+           border-radius:6px; padding:6px 10px; font-size:12.5px; }
+  .note { color:var(--dim); font-size:11.5px; margin-top:8px; }
+  .src { color:var(--dim); font-size:12px; }
+  .src code, .note code { color:#b9c6d8; }
+  a { color:var(--accent); }
+  img.chart { width:100%; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .linkrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .tag { font-size:11px; color:var(--dim); }
+  #toast { position:fixed; right:18px; bottom:18px; max-width:620px; background:var(--panel2);
+           border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:12.5px;
+           box-shadow:0 10px 30px #0009; display:none; }
+  #toast pre { white-space:pre-wrap; margin:6px 0 0; max-height:220px; overflow:auto; color:var(--dim); font-size:11.5px; }
+  .warnlist { margin:10px 0 0; padding-left:18px; color:var(--amber); font-size:12px; }
+  footer { max-width:1400px; margin:0 auto; padding:0 22px 30px; color:var(--dim); font-size:11.5px; }
+  .split { display:flex; gap:16px; flex-wrap:wrap; }
+  .split > div { flex:1 1 320px; }
+  h3 { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.07em; margin:18px 0 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-row">
+    <div class="brand">moomoo paper agent<small>competition account <span class="mono" id="acct">****----</span> · read-only local view</small></div>
+    <div class="kpi"><span class="label">Total assets</span><span class="value" id="kpi-assets">—</span></div>
+    <div class="kpi"><span class="label">Cash</span><span class="value" id="kpi-cash">—</span></div>
+    <div class="kpi"><span class="label">Data as of</span><span class="value" id="kpi-time" style="font-size:14px">—</span></div>
+    <div class="spacer"></div>
+    <div class="kpi"><span class="label">Generated</span><span class="value" id="kpi-gen" style="font-size:12px;color:var(--dim)">—</span></div>
+    <button id="refresh" title="Run scripts/pull_runs.py server-side, then reload">Refresh</button>
+  </div>
+  <div class="stale" id="stale" style="display:none"></div>
+</header>
+
+<nav>
+  <button id="tab-live" class="ghost">Live account</button>
+  <button id="tab-strategy">Strategy &amp; backtest</button>
+</nav>
+
+<main>
+  <section id="live">
+    <div class="grid cols-2">
+      <div class="card">
+        <h2>Equity curve <span class="tag" id="equity-count"></span></h2>
+        <div class="sub">Total assets from every archived run record (scheduled and manual). Fill markers come from order tool calls.</div>
+        <div class="chart-wrap"><canvas id="equityChart"></canvas></div>
+        <div class="chart-wrap small" style="margin-top:14px"><canvas id="ddChart"></canvas></div>
+        <div class="note" id="equity-note"></div>
+      </div>
+
+      <div class="card">
+        <h2>Risk limits</h2>
+        <div class="sub">Live account vs <code>config/risk.yaml</code>.</div>
+        <div class="limit">
+          <div class="head"><b>Day P&amp;L vs 1.5% daily-loss block</b><span class="mono" id="pnl-val">—</span></div>
+          <div class="bar"><span id="pnl-bar"></span></div>
+          <div class="meta" id="pnl-meta"></div>
+        </div>
+        <div class="limit">
+          <div class="head"><b>Drawdown vs 5% halt</b><span class="mono" id="dd-val">—</span></div>
+          <div class="bar"><span id="dd-bar"></span></div>
+          <div class="meta" id="dd-meta"></div>
+        </div>
+        <div class="limit">
+          <div class="head"><b>Gross exposure vs 60% cap</b><span class="mono" id="gross-val">—</span></div>
+          <div class="bar"><span id="gross-bar"></span></div>
+          <div class="meta" id="gross-meta"></div>
+        </div>
+        <div class="limit">
+          <div class="head"><b>Concentration limits</b></div>
+          <div class="meta" id="conc-meta"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid cols-2" style="margin-top:16px">
+      <div class="card">
+        <h2>Positions</h2>
+        <div class="sub" id="pos-sub"></div>
+        <table id="pos-table">
+          <thead><tr><th>Symbol</th><th class="num">Qty</th><th class="num">Avg cost</th><th class="num">Mark</th><th class="num">Mkt value</th><th class="num">Unrealised</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="pos-empty" style="display:none"></div>
+      </div>
+      <div class="card">
+        <h2>Open orders</h2>
+        <div class="sub">Still working = <code>cum_qty &lt; qty</code> and a non-terminal status. Terminal statuses seen in saved records: <span class="mono" id="terminal">—</span>.</div>
+        <table id="orders-table">
+          <thead><tr><th>Order</th><th>Symbol</th><th>Side</th><th class="num">Qty / cum</th><th class="num">Limit</th><th>Status</th><th>Created (SGT)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="orders-empty" style="display:none"></div>
+        <div class="note" id="orders-note"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Decision log</h2>
+      <div class="sub">Newest first, from <code>logs/decisions.md</code> joined with <code>logs/decisions.jsonl</code>. Times are US Eastern.</div>
+      <div class="filters">
+        <label for="verdict-filter">Verdict</label>
+        <select id="verdict-filter">
+          <option value="ALL">ALL</option>
+          <option>APPROVED</option>
+          <option>REJECTED</option>
+          <option>NO_ACTION</option>
+          <option>MONITOR_OK</option>
+          <option>AUTH_FAILED</option>
+        </select>
+        <span class="tag" id="decision-count"></span>
+      </div>
+      <table id="decisions-table">
+        <thead><tr><th>Time (ET)</th><th>Run</th><th>Action</th><th>Verdict</th><th>Rule</th><th>P&amp;L source</th><th>Order / fill</th><th>Flags</th><th>Note</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="decisions-empty" style="display:none">No decisions match this filter.</div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Automation</h2>
+      <div class="sub">Schedules as captured in <code>agents/SCHEDULES.md</code>; run counts and last status from the archived records. Next run is computed locally from the cron in New York time — market holidays are not applied.</div>
+      <table id="sched-table">
+        <thead><tr><th>Schedule</th><th>Trigger</th><th>TZ</th><th class="num">Runs</th><th>Last status</th><th>Last run (SGT)</th><th>Next expected (SGT)</th><th>Next (UTC)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="note" id="manual-runs"></div>
+      <h3>Pinned skill versions</h3>
+      <table id="skills-table">
+        <thead><tr><th>Skill</th><th>Version</th><th>Zip SHA-256</th><th>Uploaded (SGT)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="note">Template <code>tmpl_d8ee7dc4f3a5370b1cb55de2</code> is pinned separately; the table above is what <code>agents/VERSIONS.md</code> records as uploaded.</div>
+    </div>
+
+    <div class="card" style="margin-top:16px" id="warnings-card" style="display:none">
+      <h2>Data warnings</h2>
+      <ul class="warnlist" id="warnings"></ul>
+    </div>
+  </section>
+
+  <section id="strategy" style="display:none">
+    <div class="card">
+      <h2>Strategy — frozen backtest</h2>
+      <div class="sub">Daily bars, costs 5 bp per side, starting equity $100,000. Parameters are identical in-sample and out-of-sample; OOS was not used for tuning.</div>
+
+      <h3>Configured strategy: core only — in-sample vs out-of-sample</h3>
+      <table id="core-table">
+        <thead></thead><tbody></tbody>
+      </table>
+
+      <h3>Whole period (with risk guard)</h3>
+      <div class="sub" id="whole-label"></div>
+      <table id="whole-table">
+        <thead></thead><tbody></tbody>
+      </table>
+      <ul class="note" id="whole-notes"></ul>
+
+      <h3>Acceptance checks (pre-registered)</h3>
+      <table id="accept-table">
+        <thead><tr><th>Check</th><th>Pass mark</th><th>Result</th><th>Verdict</th><th>Action taken</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <h3>Competition-horizon risk</h3>
+      <table id="horizon-table">
+        <thead><tr><th>Statistic</th><th class="num">Worst 10-day drawdown</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="note">Worst 10-trading-day drawdown across rolling windows; the 1.5% daily block and 5% halt never fire in sample.</div>
+
+      <h3>Charts</h3>
+      <div class="split" id="charts"></div>
+
+      <h3>Risk-off decision record</h3>
+      <div class="linkrow">
+        <a id="decision-link" target="_blank" rel="noopener">—</a>
+        <span class="tag mono" id="decision-path"></span>
+      </div>
+      <div class="note">The T-bill risk-off sleeve was evaluated and <b>not adopted</b>; config, skills and deployment are unchanged by that decision.</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Sources: <code>logs/runs/**/*.json</code>, <code>logs/decisions.jsonl</code>, <code>logs/decisions.md</code>,
+  <code>config/risk.yaml</code>, <code>agents/SCHEDULES.md</code>, <code>agents/VERSIONS.md</code>,
+  <code>reports/backtest_report.md</code>, <code>reports/*.png</code>. Read-only local view — no live moomoo calls,
+  no tokens in this page. Refresh runs <code>scripts/pull_runs.py</code> on the server; it reads its token from
+  <code>.env</code> and nothing secret is returned to the browser.
+</footer>
+
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const money = (v, dp = 2) => v == null ? "—" :
+  (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits: dp, maximumFractionDigits: dp});
+const num = (v, dp = 2) => v == null ? "—" : v.toLocaleString("en-US", {minimumFractionDigits: dp, maximumFractionDigits: dp});
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const sgtFmt = new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Singapore", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
+const sgt = (ms) => ms == null ? "—" : sgtFmt.format(new Date(ms)).replace(",", "");
+
+let data = null;
+let equityChart = null, ddChart = null;
+
+function showToast(title, lines, ok = true) {
+  const box = $("toast");
+  box.style.display = "block";
+  box.style.borderColor = ok ? "#1f5138" : "#6b2a1a";
+  box.innerHTML = `<b>${esc(title)}</b><pre>${esc((lines || []).join("\n"))}</pre>`;
+  clearTimeout(box._t);
+  box._t = setTimeout(() => { box.style.display = "none"; }, ok ? 12000 : 30000);
+}
+
+async function load() {
+  const res = await fetch("/api/summary", {cache: "no-store"});
+  data = await res.json();
+  render();
+}
+
+function tab(which) {
+  if (location.hash !== "#" + which) history.replaceState(null, "", "#" + which);
+  $("live").style.display = which === "live" ? "" : "none";
+  $("strategy").style.display = which === "strategy" ? "" : "none";
+  $("tab-live").className = which === "live" ? "" : "ghost";
+  $("tab-strategy").className = which === "strategy" ? "" : "ghost";
+}
+
+function render() {
+  const d = data;
+  $("acct").textContent = "****" + d.account.last4;
+  $("kpi-assets").textContent = money(d.header.total_asset, 3);
+  $("kpi-cash").textContent = money(d.header.cash, 3);
+  $("kpi-time").textContent = d.header.record_sgt || "—";
+  $("kpi-gen").textContent = d.generated_at_sgt;
+
+  const stale = $("stale");
+  stale.style.display = d.header.stale ? "block" : "none";
+  if (d.header.stale) {
+    stale.className = "stale";
+    stale.textContent = `Stale data: newest run record is ${num(d.header.age_minutes, 0)} min old (threshold 60 min). ` +
+      `Last record ${d.header.record_sgt} (${d.header.record_run}, ${d.header.record_kind}). Press Refresh to pull new runs.`;
+  } else if (d.header.record_sgt) {
+    stale.className = "stale ok";
+    stale.style.display = "block";
+    stale.textContent = `Data as of ${d.header.record_sgt} — ${num(d.header.age_minutes, 0)} min old.`;
+  }
+
+  renderEquity(d);
+  renderRisk(d);
+  renderPositions(d);
+  renderDecisions(d);
+  renderAutomation(d);
+  renderStrategy(d);
+
+  const w = d.warnings || [];
+  $("warnings-card").style.display = w.length ? "block" : "none";
+  $("warnings").innerHTML = w.map(x => `<li>${esc(x)}</li>`).join("");
+}
+
+function xAxis() {
+  return {
+    type: "linear",
+    ticks: {color: "#8b97a8", maxTicksLimit: 7, callback: v => sgt(v), font: {size: 10}},
+    grid: {color: "#1d2531"},
+  };
+}
+
+function renderEquity(d) {
+  const pts = d.equity.points;
+  $("equity-count").textContent = `${pts.length} records`;
+  const xs = pts.map(p => p.t);
+  const minX = xs.length ? Math.min(...xs) - 15 * 60 * 1000 : Date.now() - 3600e3;
+  const maxX = xs.length ? Math.max(...xs) + 15 * 60 * 1000 : Date.now();
+
+  const buys = d.equity.fills.filter(f => f.side === "BUY" && f.created_ms);
+  const sells = d.equity.fills.filter(f => f.side === "SELL" && f.created_ms);
+  const assets = pts.map(p => p.asset);
+
+  const ds = [
+    {label: "Total assets", data: pts.map(p => ({x: p.t, y: p.asset})), borderColor: "#4f9dff",
+     backgroundColor: "rgba(79,157,255,.08)", fill: true, tension: .2, pointRadius: 3,
+     pointBackgroundColor: "#4f9dff", borderWidth: 2},
+    {label: `Peak floor ${money(d.equity.peak_floor, 0)}`, data: [{x: minX, y: d.equity.peak_floor}, {x: maxX, y: d.equity.peak_floor}],
+     borderColor: "#4a5568", borderDash: [5, 4], borderWidth: 1, pointRadius: 0},
+    {label: "BUY fill", data: buys.map(f => ({x: f.created_ms, y: f.marker_asset, order: f})),
+     showLine: false, pointStyle: "triangle", pointRadius: 7, pointBackgroundColor: "#3ecf8e",
+     borderColor: "#3ecf8e"},
+    {label: "SELL fill", data: sells.map(f => ({x: f.created_ms, y: f.marker_asset, order: f})),
+     showLine: false, pointStyle: "triangle", pointRotation: 180, pointRadius: 7,
+     pointBackgroundColor: "#ff6b6b", borderColor: "#ff6b6b"},
+  ];
+
+  const lo = Math.min(d.equity.peak_floor, ...(assets.length ? assets : [d.equity.peak_floor]));
+  const hi = Math.max(d.equity.peak, ...(assets.length ? assets : [d.equity.peak_floor]));
+  const compact = (hi - lo) > 5000;
+  const opts = {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: {mode: "nearest", intersect: false},
+    plugins: {
+      legend: {labels: {color: "#8b97a8", boxWidth: 10, font: {size: 10}}},
+      tooltip: {callbacks: {
+        title: items => sgt(items[0].parsed.x) + " SGT",
+        label: item => {
+          const o = item.raw && item.raw.order;
+          if (o) return `${o.side} ${o.symbol} ${num(o.cum_qty, 0)} @ ${money(o.fill_price, 3)} (order ${o.order_id}, status ${o.status})`;
+          const p = pts.find(x => x.t === item.parsed.x);
+          return `${item.dataset.label}: ${money(item.parsed.y, 3)}` + (p ? ` — ${p.run}` : "");
+        },
+      }},
+    },
+    scales: {
+      x: {...xAxis(), min: minX, max: maxX},
+      y: {ticks: {color: "#8b97a8",
+                  callback: v => compact ? "$" + (v / 1000).toFixed(1) + "k" : "$" + Math.round(v).toLocaleString("en-US"),
+                  font: {size: 10}},
+          grid: {color: "#1d2531"},
+          min: lo - Math.max(2, (hi - lo) * 0.15),
+          max: hi + Math.max(2, (hi - lo) * 0.15)},
+    },
+  };
+  if (equityChart) equityChart.destroy();
+  equityChart = new Chart($("equityChart"), {type: "line", data: {datasets: ds}, options: opts});
+
+  const dd = d.equity.drawdown;
+  const ddOpts = {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: {legend: {display: false}, tooltip: {callbacks: {
+      title: items => sgt(items[0].parsed.x) + " SGT",
+      label: item => `Drawdown ${num(item.parsed.y, 3)}% — ${dd[item.dataIndex].run}`,
+    }}},
+    scales: {
+      x: {...xAxis(), min: minX, max: maxX, ticks: {display: false}, grid: {display: false}},
+      y: {ticks: {color: "#8b97a8", callback: v => v.toFixed(1) + "%", font: {size: 10}},
+          grid: {color: "#1d2531"},
+          suggestedMin: Math.min(-5.5, (d.equity.dd_max_pct || 0) - 1), suggestedMax: 0.5},
+    },
+  };
+  const ddData = [
+    {label: "Drawdown from peak", data: dd.map(p => ({x: p.t, y: p.dd_pct})), borderColor: "#f5b447",
+     backgroundColor: "rgba(245,180,71,.10)", fill: true, tension: .2, pointRadius: 2, borderWidth: 1.5},
+    {label: "5% halt", data: [{x: minX, y: -5}, {x: maxX, y: -5}], borderColor: "#ff6b6b",
+     borderDash: [6, 4], borderWidth: 1, pointRadius: 0},
+  ];
+  if (ddChart) ddChart.destroy();
+  ddChart = new Chart($("ddChart"), {type: "line", data: {datasets: ddData}, options: ddOpts});
+
+  $("equity-note").textContent =
+    `Peak ${money(d.equity.peak, 3)} · max observed drawdown ${num(d.equity.dd_max_pct, 4)}% · ` +
+    `halt at −5% = ${money(d.equity.halt_equity, 0)}. Peak floor is the $${num(d.equity.peak_floor, 0)} competition start equity.`;
+}
+
+function barColor(pct) { return pct >= 100 ? "danger" : pct >= 60 ? "warn" : ""; }
+
+function renderRisk(d) {
+  const pnl = d.risk.day_pnl || {};
+  const budget = Math.abs(pnl.budget || 0);
+  if (pnl.value != null) {
+    const pct = pnl.pct_of_budget == null ? 0 : pnl.pct_of_budget;
+    $("pnl-val").textContent = money(pnl.value, 3);
+    const bar = $("pnl-bar");
+    bar.style.width = Math.max(0.5, Math.min(100, pct)).toFixed(1) + "%";
+    bar.className = barColor(pct);
+    $("pnl-meta").innerHTML =
+      `${num(pct, 1)}% of the ${num(pnl.limit_pct, 1)}% budget (${money(-budget, 0)}) · ` +
+      `source <b>${esc(pnl.source || "not recorded")}</b>` +
+      (pnl.run ? ` · run <code>${esc(pnl.run)}</code> at ${esc(pnl.at_sgt || "")}` : "") +
+      `<br>basis: <b>not recorded</b> — these runs predate the guard's day_pnl_basis field` +
+      (pnl.note ? `<br><span class="src">${esc(pnl.note)}</span>` : "");
+  } else {
+    $("pnl-val").textContent = "not recorded";
+    $("pnl-meta").textContent = "No saved run reports a day P&L figure.";
+  }
+
+  const dd = d.risk.drawdown;
+  const ddPct = Math.min(100, Math.abs(dd.now_pct) / Math.abs(dd.halt_pct) * 100);
+  $("dd-val").textContent = num(dd.now_pct, 4) + "%";
+  const ddBar = $("dd-bar");
+  ddBar.style.width = Math.max(0.5, ddPct).toFixed(1) + "%";
+  ddBar.className = barColor(ddPct);
+  $("dd-meta").innerHTML =
+    `${num(ddPct, 1)}% of the ${num(Math.abs(dd.halt_pct), 0)}% halt · peak ${money(dd.peak, 3)} · ` +
+    `halt level ${money(dd.halt_equity, 0)} · worst observed ${num(dd.max_pct, 4)}%`;
+
+  const g = d.risk.gross;
+  const gpct = Math.min(100, g.pct / g.cap_pct * 100);
+  $("gross-val").textContent = num(g.pct, 2) + "%";
+  const gb = $("gross-bar");
+  gb.style.width = Math.max(0.5, gpct).toFixed(1) + "%";
+  gb.className = barColor(gpct);
+  $("gross-meta").innerHTML =
+    `${money(g.value, 2)} of ${money(g.total_asset, 2)} net assets · ` +
+    `${num(gpct, 1)}% of the ${num(g.cap_pct, 0)}% cap`;
+
+  $("conc-meta").innerHTML =
+    `Max ${esc(d.config.max_positions)} positions · ${num(parseFloat(d.config.max_position_pct) * 100, 0)}% per core position · ` +
+    `daily-loss block ${num(parseFloat(d.config.max_daily_loss_pct) * 100, 1)}% · drawdown halt ${num(parseFloat(d.config.max_drawdown_pct) * 100, 0)}%`;
+}
+
+function renderPositions(d) {
+  const p = d.positions;
+  $("pos-sub").textContent = p.source_run
+    ? `From the newest record ${p.source_run} (${p.source_sgt}).` + (p.capture_truncated ? " Capture is truncated at 400 chars; only complete rows are shown." : "")
+    : "No run records.";
+  const body = $("pos-table").querySelector("tbody");
+  body.innerHTML = p.held.map(r => `<tr>
+      <td class="mono">${esc(r.symbol)}</td>
+      <td class="num">${num(r.qty, 0)}</td>
+      <td class="num">${money(r.cost_price, 3)}</td>
+      <td class="num">${money(r.cur_price, 3)}</td>
+      <td class="num">${money(r.mv, 2)}</td>
+      <td class="num">${money(r.profit, 2)}</td></tr>`).join("");
+  const empty = $("pos-empty");
+  empty.style.display = p.held.length ? "none" : "block";
+  let txt = p.held.length ? "" : "No held positions — account is flat.";
+  if (p.residue.length) {
+    txt += (txt ? " " : "") + "Zero-qty residue rows: " +
+      p.residue.map(r => `${r.symbol} (qty ${num(r.qty, 0)}, cost ${money(r.cost_price, 3)})`).join(", ") + ".";
+  }
+  empty.textContent = txt;
+
+  $("terminal").textContent = (p.terminal_statuses || []).join(", ") || "none recorded";
+  const ob = $("orders-table").querySelector("tbody");
+  ob.innerHTML = p.open_orders.map(o => `<tr>
+      <td class="mono">${esc(o.order_id)}</td>
+      <td class="mono">${esc(o.symbol)}</td>
+      <td>${esc(o.side)}</td>
+      <td class="num">${num(o.qty, 0)} / ${num(o.cum_qty, 0)}</td>
+      <td class="num">${money(o.limit_price, 3)}</td>
+      <td>${esc(o.status)}</td>
+      <td class="mono">${esc(o.created_sgt || "—")}</td></tr>`).join("");
+  const oe = $("orders-empty");
+  oe.style.display = p.open_orders.length ? "none" : "block";
+  oe.textContent = "No working orders.";
+  $("orders-note").textContent =
+    `${p.orders_seen} distinct order row(s) visible in the archive; all filled.` +
+    (p.order_capture_truncated ? " Order-list results are archived truncated at 400 chars, so later rows of a pull are not visible — an unseen working order would not show here." : "");
+}
+
+function renderDecisions(d) {
+  const rows = d.decisions;
+  const filter = $("verdict-filter").value;
+  const shown = filter === "ALL" ? rows : rows.filter(r => r.verdict === filter);
+  $("decision-count").textContent = `${shown.length} of ${rows.length} decisions`;
+  const body = $("decisions-table").querySelector("tbody");
+  body.innerHTML = shown.map(r => `<tr>
+      <td class="mono" style="white-space:nowrap">${esc(r.time_et)}</td>
+      <td class="mono" style="max-width:170px;overflow:hidden;text-overflow:ellipsis">${esc(r.run_id)}</td>
+      <td>${esc(r.action)}</td>
+      <td><span class="badge b-${esc(r.verdict)}">${esc(r.verdict)}</span></td>
+      <td class="mono">${esc(r.rule || "—")}</td>
+      <td class="mono">${esc(r.source || "—")}</td>
+      <td class="mono">${r.order_id ? esc(r.order_id) + (r.fill_price != null ? ` · ${num(r.fill_qty, 0)} @ ${num(r.fill_price, 3)}` : "") : "—"}</td>
+      <td>${r.reconstructed ? '<span class="badge b-recon">reconstructed</span>' : ""}</td>
+      <td style="max-width:320px" title="${esc(r.note)}">${esc(r.note)}</td></tr>`).join("");
+  $("decisions-empty").style.display = shown.length ? "none" : "block";
+}
+
+function renderAutomation(d) {
+  const body = $("sched-table").querySelector("tbody");
+  body.innerHTML = d.automation.schedules.map(s => `<tr>
+      <td class="mono">${esc(s.name)}</td>
+      <td class="mono">${s.kind === "cron" ? "cron " + esc(s.spec) : "once " + esc(s.spec)}</td>
+      <td>${esc(s.tz)}</td>
+      <td class="num">${s.run_count}</td>
+      <td>${s.last_status ? esc(s.last_status) : "—"}</td>
+      <td class="mono">${esc(s.last_run_sgt || "—")}</td>
+      <td class="mono">${s.next_passed ? "fired" : esc(s.next_sgt || "—")}</td>
+      <td class="mono">${esc(s.next_utc || "—")}</td></tr>`).join("");
+  const manual = d.automation.manual_runs;
+  $("manual-runs").textContent = `Manual sessions on record: ${manual.length}` +
+    manual.map(m => ` · ${m.run} at ${m.at_sgt} (${m.status})`).join("") +
+    ` · ${d.automation.run_records} run records in total.`;
+
+  $("skills-table").querySelector("tbody").innerHTML = d.automation.skills.map(s => `<tr>
+      <td>${esc(s.skill)}</td>
+      <td class="mono">${esc(s.version)}</td>
+      <td class="mono" style="font-size:11px">${esc(s.sha256.slice(0, 16))}…</td>
+      <td class="mono">${esc(s.uploaded_sgt)}</td></tr>`).join("");
+}
+
+function renderStrategy(d) {
+  const s = d.strategy;
+  const thead = $("core-table").querySelector("thead");
+  thead.innerHTML = `<tr><th>Metric</th>${s.core.header.map(h => `<th class="num">${esc(h)}</th>`).join("")}</tr>`;
+  $("core-table").querySelector("tbody").innerHTML = s.core.rows.map(r =>
+    `<tr><td>${esc(r.metric)}</td><td class="num">${esc(r.in_sample)}</td><td class="num">${esc(r.out_of_sample)}</td><td class="num">${esc(r.benchmark)}</td></tr>`).join("");
+
+  const w = s.whole;
+  $("whole-label").textContent = w.label;
+  $("whole-table").querySelector("thead").innerHTML =
+    `<tr><th>Metric</th>${w.header.map(h => `<th class="num">${esc(h)}</th>`).join("")}</tr>`;
+  $("whole-table").querySelector("tbody").innerHTML = w.rows.map(r =>
+    `<tr><td>${esc(r.metric)}</td><td class="num">${esc(r.no_guard)}</td><td class="num">${esc(r.halt)}</td><td class="num"><b>${esc(r.reset)}</b></td></tr>`).join("");
+  $("whole-notes").innerHTML = w.notes.map(n => `<li>${esc(n)}</li>`).join("");
+
+  $("accept-table").querySelector("tbody").innerHTML = s.acceptance.map(r =>
+    `<tr><td>${esc(r.check)}</td><td>${esc(r.pass_mark)}</td><td class="mono">${esc(r.result)}</td><td>${esc(r.verdict)}</td><td>${esc(r.action)}</td></tr>`).join("");
+
+  $("horizon-table").querySelector("tbody").innerHTML = s.horizon.map(r =>
+    `<tr><td>${esc(r.statistic)}</td><td class="num">${esc(r.worst_10d)}</td></tr>`).join("");
+
+  $("charts").innerHTML = s.charts.map(c => `<div>
+      <h3 style="margin-top:0">${esc(c.title)}</h3>
+      <img class="chart" src="/charts/${encodeURIComponent(c.file)}" alt="${esc(c.title)}">
+      <div class="note">${esc(c.caption)}</div></div>`).join("");
+
+  $("decision-link").textContent = s.decision.title;
+  $("decision-link").href = "/decision-record";
+  $("decision-path").textContent = s.decision.path;
+}
+
+$("tab-live").addEventListener("click", () => tab("live"));
+$("tab-strategy").addEventListener("click", () => tab("strategy"));
+$("verdict-filter").addEventListener("change", () => renderDecisions(data));
+
+$("refresh").addEventListener("click", async () => {
+  const btn = $("refresh");
+  btn.disabled = true;
+  btn.textContent = "Refreshing…";
+  try {
+    const res = await fetch("/api/refresh", {method: "POST"});
+    const out = await res.json();
+    if (out.ok) {
+      showToast(`Refresh complete (${out.ran_at_sgt})`, out.tail, true);
+      await load();
+    } else {
+      showToast(`Refresh failed${out.exit_code != null ? " (exit " + out.exit_code + ")" : ""}: ${out.error || ""}`, out.tail || [], false);
+    }
+  } catch (err) {
+    showToast("Refresh failed", [String(err)], false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Refresh";
+  }
+});
+
+tab(location.hash === "#strategy" ? "strategy" : "live");
+load().catch(err => {
+  document.querySelector("main").innerHTML = `<div class="card">Failed to load: ${esc(err)}</div>`;
+});
+</script>
+</body>
+</html>
