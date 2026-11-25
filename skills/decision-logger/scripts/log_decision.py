@@ -266,6 +266,7 @@ def main():
 
     json_lines, md_lines = [], []
     pnl_source = (verdicts.get("run") or {}).get("day_pnl_source")
+    pnl_basis = (verdicts.get("run") or {}).get("day_pnl_basis")
     for v in verdicts.get("actions", []):
         key = (v.get("symbol"), str(v.get("side", "")).upper())
         prop = (by_key.get(key) or [{}])[0]
@@ -282,7 +283,8 @@ def main():
             note_bits.append(v["detail"])
         for r in v.get("reductions") or []:
             note_bits.append(f"resized {r['from']}->{r['to']} by {r['rule']}")
-        if verdicts.get("halt"):
+        if verdicts.get("halt") and not (
+                v.get("verdict") == "APPROVED" and str(v.get("side", "")).upper() == "SELL"):
             note_bits.append("account in drawdown halt; liquidation required")
         if not verdicts.get("account_check", {}).get("ok"):
             note_bits.insert(0, "account identity/state check failed")
@@ -299,6 +301,7 @@ def main():
             "risk_verdict": v.get("verdict"),
             "rule_triggered": v.get("rule"),
             "day_pnl_source": pnl_source,
+            "day_pnl_basis": pnl_basis,
             "order_id": fill["order_id"] if fill else None,
             "fill_price": fill["fill_price"] if fill else None,
             "fill_qty": fill["fill_qty"] if fill else None,

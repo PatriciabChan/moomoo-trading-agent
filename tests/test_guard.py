@@ -1,4 +1,4 @@
-"""Tests for the risk-guard day P&L calculation (25 Nov 2026 round trip)."""
+"""Tests for the risk-guard day P&L calculation and entry/exit gating."""
 
 import datetime as dt
 import sys
@@ -40,6 +40,18 @@ def buy(symbol="US.SPY", qty=1, price=702.9):
             "sleeve": "core", "reason": "test"}
 
 
+def sell(symbol="US.SPY", qty=1, price=699.0):
+    return {"symbol": symbol, "side": "SELL", "qty": qty, "limit_price": price,
+            "sleeve": "core", "reason": "test"}
+
+
+def session_close(acc, value):
+    """Label a previous close as a real session close for the cross-check."""
+    acc["prev_close_net_assets"] = value
+    acc["prev_close_basis"] = "session_close"
+    return acc
+
+
 class GuardDayPnlTest(unittest.TestCase):
     def setUp(self):
         self.strategy, self.risk = load_configs()
@@ -49,9 +61,9 @@ class GuardDayPnlTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def evaluate(self, proposals, acc):
+    def evaluate(self, proposals, acc, now=NOW_ET):
         return guard.evaluate(proposals, acc, self.risk, self.strategy,
-                              NOW_ET, self.state)
+                              now, self.state)
 
     def round_trip(self, commission=True):
         def deal(side, price, **extra):
@@ -70,8 +82,7 @@ class GuardDayPnlTest(unittest.TestCase):
         }
 
     def test_round_trip_with_commissions_is_minus_4_755(self):
-        acc = account(**self.round_trip())
-        acc["prev_close_net_assets"] = 100000.0
+        acc = session_close(account(**self.round_trip()), 100000.0)
         res = self.evaluate([buy()], acc)
 
         detail = res["run"]["day_pnl_detail"]
@@ -81,11 +92,12 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertAlmostEqual(res["inputs"]["day_pnl"], -4.755, delta=0.006)
         self.assertEqual(res["run"]["day_pnl_crosscheck"]["selected"], "calculated")
         self.assertEqual(res["run"]["day_pnl_crosscheck"]["total_asset_delta"], -4.755)
+        self.assertEqual(res["run"]["day_pnl_basis"], "session_close")
+        self.assertIsNone(res["run"]["loss_since_start"])
         self.assertEqual(res["actions"][0]["verdict"], "APPROVED")
 
     def test_missing_commission_falls_back_to_lower_total_asset_delta(self):
-        acc = account(**self.round_trip(commission=False))
-        acc["prev_close_net_assets"] = 100000.0
+        acc = session_close(account(**self.round_trip(commission=False)), 100000.0)
         res = self.evaluate([buy()], acc)
 
         cross = res["run"]["day_pnl_crosscheck"]
@@ -99,8 +111,7 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertIn("lower of", res["run"]["day_pnl_source"])
 
     def test_agreement_within_one_dollar_keeps_the_calculation(self):
-        acc = account(**self.round_trip())
-        acc["prev_close_net_assets"] = 99999.745  # delta -4.50
+        acc = session_close(account(**self.round_trip()), 99999.745)  # delta -4.50
         res = self.evaluate([buy()], acc)
 
         cross = res["run"]["day_pnl_crosscheck"]
@@ -110,9 +121,8 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertIn("agrees within $1", res["run"]["day_pnl_source"])
 
     def test_daily_loss_block_uses_the_crosschecked_figure(self):
-        moomoo = self.round_trip(commission=False)
-        acc = account(net=100000.0, **moomoo)
-        acc["prev_close_net_assets"] = 101700.0  # delta -1700 = -1.70%
+        acc = session_close(account(net=100000.0, **self.round_trip(commission=False)),
+                            101700.0)  # delta -1700 = -1.70%
         res = self.evaluate([buy()], acc)
 
         self.assertAlmostEqual(res["inputs"]["day_pnl"], -1700.0, places=2)
@@ -133,8 +143,7 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertAlmostEqual(detail["total"], -4.075, places=4)
 
     def test_supplied_day_pnl_is_not_trusted(self):
-        moomoo = self.round_trip(commission=False)
-        acc = account(**moomoo)
+        acc = account(**self.round_trip(commission=False))
         acc["day_pnl"] = 0.0
         res = self.evaluate([buy()], acc)
 
@@ -149,6 +158,9 @@ class GuardDayPnlTest(unittest.TestCase):
 
         self.assertEqual(res["inputs"]["day_pnl"], 0.0)
         self.assertTrue(res["run"]["day_pnl_source"].startswith("no_exposure_today"))
+        self.assertEqual(res["run"]["day_pnl_basis"], "today_marks_only")
+        self.assertTrue(any("no previous session close supplied" in w
+                            for w in res["run"]["warnings"]))
 
     def test_fails_closed_when_nothing_resolves(self):
         acc = account(**{"positions": [{"symbol": "US.SPY", "qty": 1}]})
@@ -156,6 +168,116 @@ class GuardDayPnlTest(unittest.TestCase):
 
         self.assertEqual(res["actions"][0]["rule"], "day_pnl_unavailable")
         self.assertIn("quote for US.SPY", res["actions"][0]["detail"])
+        self.assertFalse(res["account_check"]["day_pnl_available"])
+
+    # --- items 1-2: a baseline is loss since start, never day P&L -----------
+
+    def test_unlabelled_previous_close_is_loss_since_start_only(self):
+        acc = account(net=99995.245)
+        acc["prev_close_net_assets"] = 100000.0  # no prev_close_basis
+        res = self.evaluate([buy()], acc)
+
+        self.assertEqual(res["inputs"]["day_pnl"], 0.0)
+        self.assertEqual(res["run"]["day_pnl_basis"], "today_marks_only")
+        self.assertIsNone(res["run"]["day_pnl_crosscheck"])
+        self.assertAlmostEqual(res["run"]["loss_since_start"]["value"], -4.755, places=4)
+        self.assertEqual(res["run"]["loss_since_start"]["baseline"], 100000.0)
+        self.assertTrue(any("is a baseline, not a previous session close" in w
+                            for w in res["run"]["warnings"]))
+        self.assertEqual(res["actions"][0]["verdict"], "APPROVED")
+
+    def test_baseline_loss_never_trips_the_daily_loss_block(self):
+        acc = account(net=97000.0)
+        acc["prev_close_net_assets"] = 100000.0  # -3% since start, no basis
+        res = self.evaluate([buy()], acc)
+
+        self.assertEqual(res["inputs"]["day_pnl"], 0.0)
+        self.assertAlmostEqual(res["run"]["loss_since_start"]["value"], -3000.0, places=2)
+        self.assertEqual(res["actions"][0]["verdict"], "APPROVED")
+
+    def test_nav_history_row_is_a_session_close(self):
+        acc = account(net=100000.0)
+        acc["nav_history"] = [
+            {"date": "2026-11-23", "net_assets": 99500.0},
+            {"date": "2026-11-24", "net_assets": 100000.0},
+        ]
+        res = self.evaluate([buy()], acc)
+
+        cross = res["run"]["day_pnl_crosscheck"]
+        self.assertEqual(cross["selected"], "calculated")
+        self.assertEqual(cross["previous_close_source"], "nav_history (previous close)")
+        self.assertEqual(res["run"]["day_pnl_basis"], "session_close")
+
+    # --- item 4: unavailable P&L / daily loss / halt gate BUYs only ---------
+
+    def held_one(self, net=100000.0):
+        acc = account(net=net)
+        acc["positions"] = {"US.SPY": {"qty": 1, "market_value": 700.0}}
+        return acc
+
+    def test_day_pnl_unavailable_rejects_buys_but_allows_reducing_sell(self):
+        res = self.evaluate([buy(price=700.0), sell(qty=1, price=699.0)],
+                            self.held_one())
+
+        buy_v, sell_v = res["actions"]
+        self.assertEqual(buy_v["verdict"], "REJECTED")
+        self.assertEqual(buy_v["rule"], "day_pnl_unavailable")
+        self.assertEqual(sell_v["verdict"], "APPROVED")
+        self.assertEqual(sell_v["qty_approved"], 1)
+        self.assertIn("reducing exit allowed while day P&L is unavailable",
+                      sell_v["detail"])
+
+    def test_oversized_sell_is_rejected_not_resized(self):
+        res = self.evaluate([sell(qty=2, price=699.0)], self.held_one())
+
+        verdict = res["actions"][0]
+        self.assertEqual(verdict["verdict"], "REJECTED")
+        self.assertEqual(verdict["rule"], "no_short")
+        self.assertIn("only reducing sells are allowed", verdict["detail"])
+        self.assertEqual(verdict["qty_approved"], 0)
+
+    def test_daily_loss_block_rejects_buys_only(self):
+        acc = session_close(account(net=100000.0, **{
+            "positions": [{"symbol": "US.SPY", "qty": 2}],
+            "quotes": {"US.SPY": {"last_price": 700.0, "prev_close": 700.0}},
+        }), 101700.0)
+        acc["positions"] = {"US.SPY": {"qty": 2, "market_value": 1400.0}}
+        res = self.evaluate([buy(price=700.0), sell(qty=2, price=700.0)], acc)
+
+        self.assertAlmostEqual(res["inputs"]["day_pnl"], -1700.0, places=2)
+        buy_v, sell_v = res["actions"]
+        self.assertEqual(buy_v["rule"], "daily_loss_block")
+        self.assertEqual(sell_v["verdict"], "APPROVED")
+
+    def test_drawdown_halt_rejects_buys_and_allows_flattening(self):
+        acc = account(net=94999.0, **{
+            "positions": [{"symbol": "US.SPY", "qty": 2}],
+            "quotes": {"US.SPY": {"last_price": 700.0, "prev_close": 700.0}},
+        })
+        acc["positions"] = {"US.SPY": {"qty": 2, "market_value": 1400.0}}
+        res = self.evaluate([buy(price=700.0), sell(qty=2, price=700.0)], acc)
+
+        self.assertTrue(res["halt"])
+        self.assertTrue(res["account_check"]["halting"])
+        buy_v, sell_v = res["actions"]
+        self.assertEqual(buy_v["verdict"], "REJECTED")
+        self.assertEqual(buy_v["rule"], "drawdown_halt")
+        self.assertEqual(sell_v["verdict"], "APPROVED")
+        self.assertIn("flattening exit allowed during drawdown halt", sell_v["detail"])
+
+    def test_halt_flattening_bypasses_the_no_trade_window(self):
+        acc = account(net=94999.0, **{
+            "positions": [{"symbol": "US.SPY", "qty": 1}],
+            "quotes": {"US.SPY": {"last_price": 700.0, "prev_close": 700.0}},
+        })
+        acc["positions"] = {"US.SPY": {"qty": 1, "market_value": 700.0}}
+        res = self.evaluate([sell(qty=1, price=700.0)], acc,
+                            now=dt.datetime(2026, 11, 25, 16, 5))
+
+        verdict = res["actions"][0]
+        self.assertTrue(res["halt"])
+        self.assertEqual(verdict["verdict"], "APPROVED")
+        self.assertIn("no-trade window waived for halt flattening", verdict["detail"])
 
 
 if __name__ == "__main__":

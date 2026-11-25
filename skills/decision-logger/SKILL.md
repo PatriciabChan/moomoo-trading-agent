@@ -65,6 +65,7 @@ The webhook URL is read from the environment and is never written to any output.
 | `risk_verdict` | `APPROVED` or `REJECTED` |
 | `rule_triggered` | risk-guard rule key, or null |
 | `day_pnl_source` | where the guard got today's P&L, e.g. `positions_reconstruction`, `no_exposure_today`, `total_asset: moomoo.cash_info.total_asset - account.prev_close_net_assets` |
+| `day_pnl_basis` | `session_close`, `today_marks_only`, or null — whether a session-close cross-check backed the figure; `loss_since_start` (when present) is informational and never gated |
 | `order_id`, `fill_price`, `fill_qty` | from `fills.json`, else null |
 | `account_id_last4` | last four characters of the account id - never the full number |
 | `notes` | verdict detail, size reductions, halt/liquidation notes |
