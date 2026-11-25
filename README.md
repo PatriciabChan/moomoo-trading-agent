@@ -189,7 +189,7 @@ Local checks:
 | `docs/decisions/` | Decision records for changes considered, including ones declined |
 | `logs/` | Live decisions, run archives, incidents, separated test records |
 | `data/` | `raw/` CSVs for the six ETFs (git-ignored download target); `fetch_klines.py` legacy bar helper |
-| `dashboard/` | Read-only web UI for positions and decisions — not implemented yet |
+| `dashboard/` | Local read-only dashboard: positions, P&L, equity/drawdown, open orders, decision log, automation, strategy tabs |
 
 ## 8. Evidence index
 
@@ -203,6 +203,8 @@ Local checks:
 | Lessons learned, verified against the repo | `reports/lessons-learned.md` |
 | Backtest evidence | `reports/backtest_report.md`, `reports/trades*.csv`, `reports/equity_curve.png` |
 | Research decisions (accepted or declined) | `docs/decisions/` |
+| Competition deck (sources in speaker notes) | `reports/deck/deck.pptx`, `reports/deck/deck.pdf` |
+| Requirement-by-requirement map for the submission | `SUBMISSION.md` |
 | Config snapshots | `agents/template-*.json`, `agents/schedules-*.json`, `agents/SCHEDULES.md`, `agents/VERSIONS.md` |
 
 Raw run records (`logs/runs/*.full.json`) contain the unmasked paper-trading account ID as returned by moomoo; all derived logs, reports and the dashboard show only the last 4 digits.
@@ -229,7 +231,8 @@ no errors, no orders (the regime filter kept the agent in cash).
   the schedules' `sinks` are empty; treat delivery as an open item.
 - **Core-only config not validated out of sample.** Out-of-sample (2025-11-24 →
   2026-11-24) Sharpe 0.32 on 5 closed round-trips is too small a sample to read either way.
-- **Dashboard and persistent peak tracking** are planned, not built.
+- **Persistent peak tracking** for the drawdown halt is not built (see the first bullet);
+  the dashboard's drawdown panel applies the same $100,000 floor.
 
 ## 10. Disclaimer
 
