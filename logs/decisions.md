@@ -14,3 +14,4 @@
 - 2026-11-25 05:25 ET | test-20261125-recon-05 | BUY US.SPY x20 @ 719.5 | REJECTED (day_pnl_unavailable) | acct ****9807 | pnl positions_reconstruction
 - 2026-11-25 08:19 ET | live-20261125-recon-01 | BUY US.SPY x20 @ 719.5 | REJECTED (time_window) | acct ****9807 | pnl no_exposure_today
 - 2026-11-25 08:48 ET | run-20261125-exec-01 | NO ORDERS | HALTED (moomoo_authorization_required) | account identity could not be verified: sim_trade_account_list failed twice; 0 APPROVED actions in this run | acct ****9807 expected
+- 2026-11-25 09:46 ET | run-20261125-01 | NO-ACTION: 0 proposals, 0 orders (regime off: SPY -4.65% vs SMA200; QQQ/IWM/XLK also below) | NO_ACTION | acct ****9807 | pnl no_exposure_today
