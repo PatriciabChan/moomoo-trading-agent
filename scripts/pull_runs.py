@@ -7,8 +7,16 @@ read from .env and sent to that host alone; it is never printed.
 For every run not saved yet, writes
     logs/runs/<SGT date>/<schedule>-<run_id>.json
 with the run metadata, the final message, and every MCP tool call with its
-permission and result status. New decision lines are appended to
-logs/decisions.md in time order.
+permission and complete (untruncated) input and result. New decision lines are
+appended to logs/decisions.md in time order.
+
+Records saved before full capture existed hold result excerpts cut at 400
+characters. `--refetch-full` re-downloads those sessions and writes the complete
+version next to the original as `<same name>.full.json`, leaving the original
+untouched:
+
+    python scripts/pull_runs.py --refetch-full                 # every saved run
+    python scripts/pull_runs.py --refetch-full --run-id srun_x # one run
 
 After saving, every archived record (run or manual session) is scanned once
 more: each sim_trade_input_order / cancel / modify call whose order is not
@@ -20,6 +28,7 @@ day P&L the run reported. Append-only; re-running changes nothing.
 Usage:
     python scripts/pull_runs.py                 # all four schedules
     python scripts/pull_runs.py --run-id srun_xxx
+    python scripts/pull_runs.py --refetch-full
 """
 
 import argparse
@@ -216,7 +225,7 @@ def extract_mcp_calls(events):
         if call["tool_use_id"] is None:
             call["tool_use_id"] = result.get("mcp_tool_use_id")
         call["is_error"] = result.get("is_error")
-        call["result_excerpt"] = flatten(result.get("content"))[:400]
+        call["result_excerpt"] = flatten(result.get("content"))
     for call in calls:
         call.setdefault("is_error", None)
         call.setdefault("result_excerpt", None)
@@ -354,9 +363,10 @@ def reported_positions(record):
     """Held-position count from the last position list. Rows with qty 0 are residue.
 
     Returns {"count": n, "exact": bool} or None when no position list is present.
-    Excerpts are capped at 400 characters, so a truncated payload can only give a
-    lower bound - except when the last cash info shows long_mv 0: a held position
-    always has a positive market value, so that pins the count at 0.
+    Records saved before full capture hold a payload cut at 400 characters; a cut
+    payload can only give a lower bound - except when the last cash info shows
+    long_mv 0: a held position always has a positive market value, so that pins
+    the count at 0.
     """
     calls = record.get("mcp_tool_calls") or []
     for call in reversed(calls):
@@ -526,7 +536,11 @@ def reconstruct_saved(extra_lines=()):
     heartbeats_seen = heartbeat_index()
     entries = []
     for path in sorted(RUNS_DIR.glob("*/*.json")):
-        entries.extend(reconstruct_record(path, orders_seen, heartbeats_seen))
+        if path.name.endswith(".full.json"):
+            continue  # same run as the base file; scanning both would double-count
+        full = path.with_suffix(".full.json")
+        entries.extend(reconstruct_record(full if full.exists() else path,
+                                          orders_seen, heartbeats_seen))
     return entries
 
 
@@ -616,6 +630,7 @@ def process_run(pat, run, schedule_name):
         "final_message": run.get("result_payload"),
         "decision_lines": decisions,
         "mcp_tool_calls": calls,
+        "capture": "full",
         "totals": {
             "mcp_calls": len(calls),
             "mcp_errors": sum(1 for c in calls if c.get("is_error")),
@@ -675,13 +690,66 @@ def duplicate_proof():
         print("duplicates: none")
 
 
+def refetch_full(pat, only_run_id=None):
+    """Re-download saved runs with complete tool results, leaving originals intact."""
+    if not RUNS_DIR.exists():
+        print("no saved runs to refetch")
+        return 0, 0
+    done = skipped = 0
+    for path in sorted(RUNS_DIR.glob("*/*.json")):
+        if path.name.endswith(".full.json"):
+            continue
+        record = json.loads(path.read_text(encoding="utf-8"))
+        name = record_schedule_name(record, path.stem)
+        run_id = record_run_id(record, name)
+        if only_run_id and only_run_id not in (run_id, record.get("session_id")):
+            continue
+        session_id = record.get("session_id")
+        if not session_id:
+            print(f"skip   {run_id}: saved record has no session id")
+            skipped += 1
+            continue
+        events = list_events(pat, session_id)
+        calls = extract_mcp_calls(events)
+        totals = dict(record.get("totals") or {})
+        totals.update(
+            mcp_calls=len(calls),
+            mcp_errors=sum(1 for c in calls if c.get("is_error")),
+            events=len(events),
+        )
+        full = dict(record)
+        full["mcp_tool_calls"] = calls
+        full["capture"] = "full"
+        full["totals"] = totals
+        full["full_refetched_at_sgt"] = datetime.now(SGT).strftime("%Y-%m-%d %H:%M:%S SGT")
+        out = path.with_suffix(".full.json")
+        out.write_text(json.dumps(full, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(
+            f"full   {name} {run_id} calls={totals['mcp_calls']} "
+            f"errors={totals['mcp_errors']} events={len(events)} -> {out.relative_to(ROOT)}"
+        )
+        done += 1
+    return done, skipped
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", help="only fetch this run id")
     parser.add_argument("--schedule-id", help="only scan this schedule id")
+    parser.add_argument(
+        "--refetch-full",
+        action="store_true",
+        help="re-download saved runs and write complete copies as <name>.full.json",
+    )
     args = parser.parse_args()
 
     pat = load_pat()
+    if args.refetch_full:
+        done, skipped = refetch_full(pat, args.run_id)
+        extra = f", {skipped} skipped" if skipped else ""
+        print(f"refetched: {done} run(s){extra}")
+        return
+
     targets = (
         {args.schedule_id: SCHEDULES.get(args.schedule_id, args.schedule_id)}
         if args.schedule_id

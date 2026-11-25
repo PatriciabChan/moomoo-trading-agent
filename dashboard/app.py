@@ -95,59 +95,19 @@ def to_float(value):
         return None
 
 
-def extract_objects(text, key):
-    """Objects of the JSON array `key` that are complete inside a truncated excerpt."""
-    match = re.search(r'"%s"\s*:\s*\[' % re.escape(key), text or "")
-    if not match:
-        return [], False
-    out, i, truncated = [], match.end(), False
-    while True:
-        while i < len(text) and text[i] in " ,\r\n\t":
-            i += 1
-        if i >= len(text):
-            truncated = True
-            break
-        if text[i] == "]":
-            break
-        if text[i] != "{":
-            truncated = True
-            break
-        start, depth, in_str, esc = i, 0, False, False
-        while i < len(text):
-            ch = text[i]
-            if in_str:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == '"':
-                    in_str = False
-            elif ch == '"':
-                in_str = True
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    break
-            i += 1
-        else:
-            truncated = True
-            break
-        try:
-            out.append(json.loads(text[start:i + 1]))
-        except ValueError:
-            truncated = True
-            break
-        i += 1
-    return out, truncated
-
-
 # ---------------------------------------------------------------- run records
 
 def iter_runs():
-    records = []
+    """One entry per run, preferring the full-capture copy when it exists."""
+    groups = {}
     for path in sorted(RUNS_DIR.glob("**/*.json")):
+        if path.name.endswith(".full.json"):
+            groups.setdefault(path.name[:-len(".full.json")], {})["full"] = path
+        else:
+            groups.setdefault(path.name[:-len(".json")], {})["base"] = path
+    records = []
+    for group in groups.values():
+        path = group.get("full") or group["base"]
         record = read_json(path)
         if not isinstance(record, dict):
             continue
@@ -156,7 +116,7 @@ def iter_runs():
         name = schedule.get("name")
         kind = "schedule" if name else "manual"
         if not name:
-            stem = path.stem
+            stem = path.name.split(".json")[0]
             name = "exectest" if stem.startswith("exectest") else stem.split("-")[0]
         records.append({
             "path": path,
@@ -165,6 +125,7 @@ def iter_runs():
             "kind": kind,
             "schedule_name": name,
             "run_id": record.get("run_id") or record.get("session_id") or path.stem,
+            "full": "full" in group,
         })
     records.sort(key=lambda r: r["ts"] or datetime.min.replace(tzinfo=SGT))
     return records
@@ -218,60 +179,84 @@ def _fields(segment, names):
     return out
 
 
+def _position_row(obj):
+    return {
+        "symbol": obj.get("symbol"),
+        "qty": to_float(obj.get("qty")),
+        "mv": to_float(obj.get("mv")),
+        "cost_price": to_float(obj.get("cost_price")),
+        "cur_price": to_float(obj.get("cur_price")),
+        "profit": to_float(obj.get("profit")),
+    }
+
+
 def position_rows(record):
-    rows, truncated = [], False
-    for call in record.get("mcp_tool_calls") or []:
-        if call.get("name") != "sim_trade_position_list":
-            continue
-        excerpt = call.get("result_excerpt") or ""
-        _, cut = extract_objects(excerpt, "positions")
-        truncated = truncated or cut
-        for seg in _segments(excerpt, "buy_avg_price"):
-            obj = _fields(seg, ("symbol", "qty", "mv", "cost_price", "cur_price", "profit"))
-            if not obj.get("symbol"):
-                continue
-            rows.append({
-                "symbol": obj.get("symbol"),
-                "qty": to_float(obj.get("qty")),
-                "mv": to_float(obj.get("mv")),
-                "cost_price": to_float(obj.get("cost_price")),
-                "cur_price": to_float(obj.get("cur_price")),
-                "profit": to_float(obj.get("profit")),
-            })
-    return rows, truncated
+    """Final position snapshot: the last position-list call in the record."""
+    calls = [c for c in record.get("mcp_tool_calls") or []
+             if c.get("name") == "sim_trade_position_list"]
+    if not calls:
+        return [], False
+    excerpt = calls[-1].get("result_excerpt") or ""
+    try:
+        payload = json.loads(excerpt)
+    except ValueError:
+        rows = [_position_row(_fields(seg, ("symbol", "qty", "mv", "cost_price", "cur_price", "profit")))
+                for seg in _segments(excerpt, "buy_avg_price")]
+        return [r for r in rows if r.get("symbol")], True
+    rows = (payload.get("data") or {}).get("positions") or []
+    return [_position_row(row) for row in rows], False
+
+
+def _order_row(obj):
+    side = to_float(obj.get("side"))
+    status = to_float(obj.get("status"))
+    created = str(obj["create_time"]) if obj.get("create_time") else None
+    return {
+        "order_id": str(obj.get("order_id")),
+        "symbol": obj.get("symbol"),
+        "side": {1: "BUY", 2: "SELL"}.get(int(side), str(side)) if side is not None else None,
+        "qty": to_float(obj.get("qty")),
+        "cum_qty": to_float(obj.get("cum_qty")),
+        "avg_fill_price": to_float(obj.get("avg_fill_price")),
+        "price": to_float(obj.get("price")),
+        "status": int(status) if status is not None else None,
+        "create_time": created,
+        "text": obj.get("text"),
+    }
 
 
 def order_rows(records):
-    """Every order row visible anywhere in the archive, deduped by order id."""
-    rows, truncated = {}, False
+    """Every order row visible anywhere in the archive, deduped by order id.
+
+    Returns (rows, run ids whose order payload was captured truncated).
+    """
+    rows, truncated_runs = {}, []
     for entry in records:
         for call in entry["record"].get("mcp_tool_calls") or []:
             if call.get("name") != "sim_trade_history_order_list":
                 continue
             excerpt = call.get("result_excerpt") or ""
-            _, cut = extract_objects(excerpt, "orders")
-            truncated = truncated or cut
-            for seg in _segments(excerpt, "aux_price"):
-                obj = _fields(seg, ("order_id", "symbol", "side", "qty", "cum_qty",
-                                    "avg_fill_price", "price", "status", "create_time", "text"))
-                if not obj.get("order_id"):
+            try:
+                payload = json.loads(excerpt)
+            except ValueError:
+                payload = None
+            if payload is not None:
+                parsed = [_order_row(obj) for obj in (payload.get("data") or {}).get("orders") or []]
+            else:
+                if entry["run_id"] not in truncated_runs:
+                    truncated_runs.append(entry["run_id"])
+                parsed = [_order_row(_fields(seg, ("order_id", "symbol", "side", "qty", "cum_qty",
+                                                   "avg_fill_price", "price", "status",
+                                                   "create_time", "text")))
+                          for seg in _segments(excerpt, "aux_price")]
+            for obj in parsed:
+                oid = obj.get("order_id")
+                if not oid or oid == "None":
                     continue
-                oid = str(obj["order_id"])
                 row = rows.get(oid) or {}
-                for key in ("symbol", "text"):
-                    if obj.get(key):
-                        row[key] = obj[key]
-                for key in ("qty", "cum_qty", "avg_fill_price", "price"):
-                    if obj.get(key) is not None:
-                        row[key] = to_float(obj[key])
-                if obj.get("create_time"):
-                    row["create_time"] = str(obj["create_time"])
-                if obj.get("side") is not None:
-                    side = to_float(obj["side"])
-                    row["side"] = {1: "BUY", 2: "SELL"}.get(int(side), str(side)) if side is not None else None
-                if obj.get("status") is not None:
-                    status = to_float(obj["status"])
-                    row["status"] = int(status) if status is not None else None
+                for key, value in obj.items():
+                    if value is not None:
+                        row[key] = value
                 rows[oid] = row
     out = []
     for oid, row in rows.items():
@@ -292,7 +277,7 @@ def order_rows(records):
             "text": mask(row.get("text")),
         })
     out.sort(key=lambda r: r["created_ms"] or 0)
-    return out, truncated
+    return out, truncated_runs
 
 
 PNL_RE = re.compile(r"Day P&L[*\s]*:[*\s]*[−+\-]?\$?[0-9]")
@@ -622,9 +607,7 @@ def build_summary():
     if missing_cash:
         warnings.append("no parseable cash_info in: " + ", ".join(missing_cash))
 
-    orders, orders_truncated = order_rows(records)
-    if orders_truncated:
-        warnings.append("order-list results are archived truncated at 400 chars; only the first rows of each pull are visible")
+    orders, truncated_runs = order_rows(records)
 
     strategy = backtest()
     peak_floor = strategy["start_equity"]
@@ -672,8 +655,13 @@ def build_summary():
     positions, pos_truncated = [], False
     if newest:
         positions, pos_truncated = position_rows(newest["record"])
-    if pos_truncated:
-        warnings.append("newest position list is archived truncated; only complete position objects are shown")
+    cut = set(truncated_runs)
+    if pos_truncated and newest:
+        cut.add(newest["run_id"])
+    if cut:
+        warnings.append("tool results were captured truncated (400 chars) for "
+                        + ", ".join(sorted(cut))
+                        + "; run scripts/pull_runs.py --refetch-full to write complete copies")
     held = [p for p in positions if (p["qty"] or 0) > 0]
     residue = [p for p in positions if (p["qty"] or 0) == 0]
     gross_value = sum((p["mv"] or 0) for p in held)
@@ -744,7 +732,7 @@ def build_summary():
             "capture_truncated": pos_truncated,
             "open_orders": open_orders,
             "orders_seen": len(orders),
-            "order_capture_truncated": orders_truncated,
+            "order_capture_truncated": bool(truncated_runs),
             "terminal_statuses": sorted(ACCOUNT_TERMINAL_STATUSES),
         },
         "decisions": decision_rows(),

@@ -24,14 +24,17 @@ installed in `.venv`.
 | Equity curve + fill markers | total assets from every run record; order rows from `sim_trade_history_order_list` excerpts; BUY/SELL timing from `sim_trade_input_order` order ids |
 | Drawdown vs 5% halt | the same equity series; peak floored at the $100,000 competition start equity |
 | Risk limits | `config/risk.yaml`; day P&L and its source from the newest run's final message |
-| Positions / open orders | newest run record (positions truncated at 400 chars in the archive; only complete rows are shown) |
+| Positions / open orders | newest run record (final position snapshot; full-capture copy when present) |
 | Decision log | `logs/decisions.md` joined by run id with `logs/decisions.jsonl` |
 | Automation | `agents/SCHEDULES.md` (cron parsed locally in America/New_York, market holidays not applied), `agents/VERSIONS.md` |
 | Strategy tab | `reports/backtest_report.md` tables, `reports/equity_curve.png`, `reports/variant_riskoff.png`, `docs/decisions/2026-11-26-riskoff-variant.md` |
 
-Archived tool results are stored truncated to 400 characters, so position and order
-lists show only the rows that fit; the page flags this in "Data warnings" rather than
-guessing.
+`scripts/pull_runs.py` stores complete tool inputs and results. Runs archived before
+full capture existed have a truncated base file; `python scripts/pull_runs.py
+--refetch-full` writes the complete copy as `<name>.full.json` without touching the
+original, and the dashboard reads the `.full.json` when it exists. If any run still
+has only a truncated capture, the page lists that run under "Data warnings" rather
+than guessing at missing rows.
 
 ## Refresh button
 
