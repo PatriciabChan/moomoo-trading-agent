@@ -265,19 +265,58 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertEqual(sell_v["verdict"], "APPROVED")
         self.assertIn("flattening exit allowed during drawdown halt", sell_v["detail"])
 
-    def test_halt_flattening_bypasses_the_no_trade_window(self):
+    def halted_one(self):
         acc = account(net=94999.0, **{
             "positions": [{"symbol": "US.SPY", "qty": 1}],
             "quotes": {"US.SPY": {"last_price": 700.0, "prev_close": 700.0}},
         })
         acc["positions"] = {"US.SPY": {"qty": 1, "market_value": 700.0}}
-        res = self.evaluate([sell(qty=1, price=700.0)], acc,
-                            now=dt.datetime(2026, 11, 25, 16, 5))
+        return acc
+
+    def test_halt_flattening_waives_only_the_session_edge_buffers(self):
+        for clock in (dt.datetime(2026, 11, 25, 9, 35),   # first 15 minutes
+                      dt.datetime(2026, 11, 25, 15, 55)):  # last 10 minutes
+            with self.subTest(clock=clock):
+                res = self.evaluate([sell(qty=1, price=700.0)], self.halted_one(),
+                                    now=clock)
+                verdict = res["actions"][0]
+                self.assertTrue(res["halt"])
+                self.assertEqual(verdict["verdict"], "APPROVED")
+                self.assertIn("no-trade window waived for halt flattening",
+                              verdict["detail"])
+                self.assertFalse(verdict.get("pending", False))
+
+    def test_halt_flattening_pre_market_is_rejected_pending(self):
+        res = self.evaluate([sell(qty=1, price=700.0)], self.halted_one(),
+                            now=dt.datetime(2026, 11, 25, 9, 20))
 
         verdict = res["actions"][0]
-        self.assertTrue(res["halt"])
-        self.assertEqual(verdict["verdict"], "APPROVED")
-        self.assertIn("no-trade window waived for halt flattening", verdict["detail"])
+        self.assertEqual(verdict["verdict"], "REJECTED")
+        self.assertEqual(verdict["rule"], "market_closed")
+        self.assertTrue(verdict["pending"])
+        self.assertEqual(verdict["pending_for"], "2026-11-25")
+        self.assertIn("pre-market", verdict["detail"])
+        self.assertIn("pending for the next regular session", verdict["detail"])
+
+    def test_halt_flattening_after_hours_is_rejected_pending(self):
+        res = self.evaluate([sell(qty=1, price=700.0)], self.halted_one(),
+                            now=dt.datetime(2026, 12, 2, 16, 5))
+
+        verdict = res["actions"][0]
+        self.assertEqual(verdict["rule"], "market_closed")
+        self.assertTrue(verdict["pending"])
+        self.assertEqual(verdict["pending_for"], "2026-12-03")
+        self.assertIn("after-hours", verdict["detail"])
+
+    def test_halt_flattening_on_weekend_is_rejected_pending(self):
+        res = self.evaluate([sell(qty=1, price=700.0)], self.halted_one(),
+                            now=dt.datetime(2026, 11, 28, 10, 0))
+
+        verdict = res["actions"][0]
+        self.assertEqual(verdict["rule"], "market_closed")
+        self.assertTrue(verdict["pending"])
+        self.assertEqual(verdict["pending_for"], "2026-11-30")
+        self.assertIn("weekend", verdict["detail"])
 
 
 if __name__ == "__main__":

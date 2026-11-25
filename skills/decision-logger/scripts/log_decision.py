@@ -300,6 +300,7 @@ def main():
             "proposed_action": proposed_action,
             "risk_verdict": v.get("verdict"),
             "rule_triggered": v.get("rule"),
+            "pending_for": v.get("pending_for"),
             "day_pnl_source": pnl_source,
             "day_pnl_basis": pnl_basis,
             "order_id": fill["order_id"] if fill else None,
@@ -320,6 +321,7 @@ def main():
             f"x{pa['qty']} @ {pa['limit_price']} | {record['risk_verdict']}"
             f"{' (' + record['rule_triggered'] + ')' if record['rule_triggered'] else ''}"
             f"{fill_txt} | acct ****{acct_last4}"
+            f"{' | pending ' + record['pending_for'] if record['pending_for'] else ''}"
             f"{' | pnl ' + pnl_source if pnl_source else ''}"
         )
 

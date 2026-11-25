@@ -169,12 +169,13 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 | 0 | `account_identity` | account id **and** name equal `competition_account_id/_name`; else reject all |
 | 0 | `account_state_invalid` | net assets > 0, cash ≥ 0, positions parseable |
 | 0 | `day_pnl_unavailable` | day P&L resolved (calculation, or a session-close cross-check); else reject every BUY, naming the missing input - reducing SELLs still pass |
-| 0 | `drawdown_halt` | net assets ≤ −`max_drawdown_pct` below peak: `halt: true`, reject every BUY; reducing SELLs are approved so positions can be flattened |
+| 0 | `drawdown_halt` | net assets ≤ −`max_drawdown_pct` below peak: `halt: true`, reject every BUY; reducing SELLs are approved inside the regular session so positions can be flattened (see `market_closed`) |
 | 1 | `limit_only` | `order_type` LIMIT and a positive `limit_price` on every action |
 | 2 | `symbol_not_allowed` | symbol ∈ `allowed_symbols` |
 | 3 | `options_not_allowed` | option-style symbols refused (`allow_options: false`) |
 | 4 | `no_short` | a SELL larger than the held quantity is rejected, never resized; shorting refused |
-| 5 | `time_window` | not in the first `no_trade_first_minutes` or last `no_trade_last_minutes` of the 09:30–16:00 ET session, weekdays only (no holiday calendar); waived for reducing SELLs during a drawdown halt |
+| 5 | `time_window` | not in the first `no_trade_first_minutes` or last `no_trade_last_minutes` of the 09:30–16:00 ET session, weekdays only (no holiday calendar); a halt flattening SELL may waive these session-edge buffers only |
+| 5 | `market_closed` | a halt flattening SELL outside 09:30–16:00 ET (weekend, pre-market or after-hours) is rejected and marked pending for the next regular session (weekdays only, no holiday calendar) |
 | 6 | `duplicate_open_order` | no existing open order on the same symbol and side |
 | 7 | `daily_loss_block` | day P&L ≤ −`max_daily_loss_pct` of net assets blocks BUYs only |
 | 8 | `max_positions` | held + pending + newly approved symbols ≤ `max_positions` |
@@ -188,10 +189,13 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 active, or a drawdown halt has fired, only BUYs are rejected. A SELL is approved only
 if it reduces an existing position (qty ≤ held, same account) and passes the checks it
 can still satisfy: account identity, whitelist, LIMIT, duplicate open order and max
-orders per run. The verdict `detail` records the rule that applied, e.g. `reducing
-exit allowed while day P&L is unavailable` or `flattening exit allowed during
-drawdown halt; no-trade window waived for halt flattening`. An oversized SELL is
-rejected with `no_short`, never resized.
+orders per run. During a halt only the session-edge buffers are waived, so a flattening
+SELL is allowed at 09:35 or 15:55 but not before 09:30, after 16:00 or at the weekend:
+there it is rejected `market_closed` with `pending: true` and `pending_for: <date>`
+(the next weekday session) for the runner to place then. The verdict `detail` records
+the rule that applied, e.g. `reducing exit allowed while day P&L is unavailable` or
+`flattening exit allowed during drawdown halt; no-trade window waived for halt
+flattening`. An oversized SELL is rejected with `no_short`, never resized.
 
 Sizing: every BUY is capped by all applicable limits; the smallest cap wins and each
 cap that lowered the quantity is listed under `reductions`.
@@ -220,8 +224,11 @@ cap that lowered the quantity is listed under `reductions`.
 `verdict` is `APPROVED` or `REJECTED`; `rule` is null when approved. Every run also
 carries `run.day_pnl_basis` (`session_close`, `today_marks_only`, or null) and
 `run.loss_since_start` (a baseline delta, never gated), mirrored under `inputs`. When
-`halt` is true, flatten at once: reducing SELLs are approved (no-trade window waived),
-and any position the guard cannot approve must be liquidated by the runner.
+`halt` is true, flatten at once: reducing SELLs are approved inside the regular session
+(session-edge buffers waived); outside it the rejection carries `rule: "market_closed"`,
+`pending: true` and `pending_for` (the next weekday session), and the runner places
+those flattening SELLs when that session opens. Any position the guard cannot approve
+must be liquidated by the runner.
 
 ## Guardrails
 

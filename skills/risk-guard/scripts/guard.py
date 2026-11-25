@@ -15,7 +15,9 @@ Day P&L comes from one calculation (fills, marks and commissions), cross-checked
 against the total-asset move since a previous *session* close; a baseline figure
 such as the starting balance is reported as loss_since_start and never gates.
 Exits that reduce a held position stay allowed when day P&L is unavailable, when
-the daily-loss block is active, or during a drawdown halt.
+the daily-loss block is active, or during a drawdown halt. A halt flattening SELL
+may waive only the session-edge buffers; outside 09:30-16:00 ET it is rejected
+``market_closed`` and marked pending for the next regular session.
 
 Sources: risk.yaml for limits/identity, strategy.yaml for sleeve weights
 (tactical max_position_weight, portfolio caps). Without a workspace config/
@@ -430,6 +432,17 @@ def prev_close_equity(account, moomoo, today_et):
     return None, None, None
 
 
+def next_regular_session(now_et):
+    """Next weekday regular-session date (no holiday calendar)."""
+    day = now_et.date()
+    if day.weekday() < 5 and now_et.time() < dt.time(9, 30):
+        return day
+    day += dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day += dt.timedelta(days=1)
+    return day
+
+
 def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
     moomoo = account.get("moomoo") or {}
     cash_info = moomoo.get("cash_info") or {}
@@ -703,12 +716,27 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
         if is_option_symbol(sym):
             verdicts.append(reject("options_not_allowed", f"{sym} looks like an option; options disabled"))
             continue
-        # session window (halt flattening is allowed at any time)
+        # session window (halt flattening may waive only the session-edge buffers)
+        in_regular_session = (weekday and dt.time(9, 30) <= now_et.time() < dt.time(16, 0))
         window_waived = False
         if not in_window:
             held_now = positions.get(sym, {}).get("qty", 0)
-            if side == "SELL" and halt_detail and 0 < qty_in <= held_now:
+            flatten_exit = (side == "SELL" and halt_detail
+                            and 0 < qty_in <= held_now)
+            if flatten_exit and in_regular_session:
                 window_waived = True
+            elif flatten_exit:
+                session_day = next_regular_session(now_et)
+                why = ("weekend" if not weekday else
+                       "pre-market" if now_et.time() < dt.time(9, 30) else "after-hours")
+                verdicts.append(reject(
+                    "market_closed",
+                    f"market closed ({why}, {now_et.strftime('%H:%M')} ET): flattening "
+                    f"SELL not placed; pending for the next regular session "
+                    f"({session_day.isoformat()})"))
+                verdict["pending"] = True
+                verdict["pending_for"] = session_day.isoformat()
+                continue
             else:
                 why = "weekend" if not weekday else f"outside {t_open.strftime('%H:%M')}-{t_close.strftime('%H:%M')} ET"
                 verdicts.append(reject("time_window", f"{why} (no_trade_first/last_minutes)"))

@@ -31,8 +31,10 @@ local files assumed:
   agent must pass raw positions, quotes and deals.
 - Exits: a drawdown halt, the daily-loss block and an unavailable day P&L reject BUYs
   only. A SELL passes only if it reduces a held position (qty ≤ held) and satisfies
-  the other checks (identity, whitelist, LIMIT, duplicate order, max orders); during a
-  halt the no-trade window is waived for flattening. An oversized SELL is rejected,
+  the other checks (identity, whitelist, LIMIT, duplicate order, max orders). During a
+  halt a flattening SELL may waive only the session-edge buffers; when the market is
+  closed, pre-market or after-hours it is rejected `market_closed` and marked
+  `pending` / `pending_for` the next weekday session. An oversized SELL is rejected,
   never resized.
 - `peak_equity`: `max(start_equity 100000, net_assets)` raised by
   `<logs>/guard_state.json` **if it survives**. Persistence is unproven, so until it
