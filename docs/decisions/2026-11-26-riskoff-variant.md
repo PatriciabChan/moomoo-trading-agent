@@ -16,6 +16,12 @@ risk-off sleeve: whenever a core symbol (SPY or QQQ) is below its 200-day SMA, h
 symbol's 15% allocation in a short-term Treasury bill ETF (BIL) instead of cash. The
 question was whether that was justified as a post-freeze change or should be left alone.
 
+Context on the alternative, not a reason for the decision: the moomoo paper account pays
+0% on idle cash, so no carry is visible in the competition account. In a real brokerage
+account an idle-cash sweep (for example, a money-market fund) could capture similar carry
+without a strategy change; that is a separate execution-level choice, not part of this
+variant.
+
 ## Evidence
 
 `backtest/variant_riskoff.py` reruns the frozen engine (imported, not modified) with the
@@ -73,21 +79,28 @@ change was made; the research code is kept for reference
    (fill 699.31, reason `exit_ma200`). The broker integration, guard and exit logic that
    matter for the competition are proven; a second symbol and a new order path would add
    failure modes for no measured return.
-4. **Deployment friction.** BIL is not in `risk.yaml` `allowed_symbols`; two 15% lots in
-   one BIL position would breach `max_position_pct: 0.15`; and a second same-symbol BUY in
-   one run trips `duplicate_open_order`. Shipping it would require loosening three guard
-   rules during a live competition.
-5. **The cash alternative is available anyway.** A real account can sweep idle cash into a
-   money-market fund and collect the same carry without a strategy change, which is the
-   honest way to capture the rate environment.
+4. **Deployment would require changing two live risk limits.** Both are values in
+   `config/risk.yaml`:
+   - `allowed_symbols` (line 9) lists `US.SPY, US.QQQ, US.IWM, US.XLK, US.XLF, US.XLV`.
+     `US.BIL` is absent, so the guard rejects every BIL order with `symbol_not_allowed`.
+   - `max_position_pct` (line 4, `0.15`) is a per-symbol cap. With both core symbols
+     risk-off, the BIL position would be ~30% of net, so the guard cuts the second lot to
+     whatever room the 15% cap leaves — normally zero shares, which is a rejection ("no
+     room: max_position_pct allows 0 shares") — unless the cap is raised or the sleeve
+     gets its own cap.
+   Separately, the `duplicate_open_order` check (`skills/risk-guard/scripts/guard.py:614`)
+   rejects a second open BUY for the same symbol, so the two lots would have to be sent as
+   one order — but a single 30% order still breaches `max_position_pct`. Changing two live
+   risk limits for a +0.13% backtest effect is not warranted.
 
 ## Revisiting
 
 Reopen this after the competition, and only with a **forward-looking rate assumption**
 (e.g. an assumed T-bill path for the remaining horizon), not the 2015–2026 realised
 history — that history is precisely the sample in which the sleeve looks worthless
-because the defensive years had no yield. A variant worth testing then would also use
-the whole idle cash balance, not just the strategy's 15% allocations.
+because the defensive years had no yield. A test worth running then would compare three
+options: frozen cash, an idle-cash sweep, and a sleeve over the whole balance rather than
+just the strategy's 15% allocations.
 
 ## Evidence
 
@@ -96,3 +109,14 @@ the whole idle cash balance, not just the strategy's 15% allocations.
 - `backtest/variant_riskoff.py` — the analysis (imports `backtest.py`, does not modify it)
 - `data/variant/BIL_yfinance_adjusted.csv` — BIL cache, adjusted, aligned to the core calendar
 - `logs/decisions.md` — 25 Nov execution test and rule-based exit lines
+
+---
+
+**Corrected 26 Nov (SGT).** Two of the original reasons were written loosely and are
+corrected above. (1) "Loosening three guard rules" was wrong: only two `config/risk.yaml`
+values would change — `allowed_symbols` (adding `US.BIL`) and `max_position_pct` (0.15,
+a per-symbol cap that cuts or rejects the second lot) — while `duplicate_open_order`
+concerns how the two lots are submitted, not another limit. (2) The idle-cash sweep was
+listed as a reason for rejection; it is now context, because the paper account pays 0% on
+cash while a real brokerage sweep is a separate execution choice. The decision is
+unchanged: not adopted.
