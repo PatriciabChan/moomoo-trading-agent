@@ -161,6 +161,7 @@ Build and deploy:
 
 Local checks:
 
+- Guard tests: `.venv/Scripts/python.exe -m unittest discover -s tests -v`.
 - Backtest: `.venv/Scripts/python.exe backtest/backtest.py` regenerates
   `reports/backtest_report.md` and `reports/equity_curve.png`.
 

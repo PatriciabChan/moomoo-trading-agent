@@ -32,8 +32,8 @@ The agent completed its first fully automated session on 25 Nov 22:45 SGT: a sch
 ### 2.1 The moomoo paper account has no day-P&L field and no NAV history
 - What: sim_trade_cash_info returns no day P&L and there is no NAV-history API, so the fail-closed guard would reject every trade.
 - Found by: a live read-only test.
-- Fix: day P&L reconstructed from positions, quotes and today's deals (held × (last − prev close) + bought today × (last − fill) + realised P&L from today's sells). If no exposure and no deals, P&L = 0. Any missing input still fails closed.
-- Evidence: skills/risk-guard/scripts/guard.py (reconstruct_day_pnl); cases in logs/test/decisions.md and logs/test/decisions.jsonl — test-20261125-recon-01 (approved, pnl no_exposure_today), test-20261125-recon-02…04 (approved, pnl positions_reconstruction), test-20261125-recon-05 and test-20261125-state-01 (rejected, day_pnl_unavailable). The live read-only case live-20261125-recon-01 stays in logs/decisions.md.
+- Fix: day P&L calculated from positions, quotes and today's deals (held × (last − prev close) + bought today × (last − fill) + realised P&L from today's sells − commissions on today's deals), cross-checked against net assets minus the previous close and taking the lower figure when they differ by more than $1. If no exposure and no deals, P&L = 0. Any missing input still fails closed.
+- Evidence: skills/risk-guard/scripts/guard.py (calculate_day_pnl); cases in logs/test/decisions.md and logs/test/decisions.jsonl — test-20261125-recon-01 (approved, pnl no_exposure_today), test-20261125-recon-02…04 (approved, pnl positions_reconstruction), test-20261125-recon-05 and test-20261125-state-01 (rejected, day_pnl_unavailable). The live read-only case live-20261125-recon-01 stays in logs/decisions.md.
 - Lesson: don't assume a broker field exists; derive it from data you can verify.
 
 ### 2.2 Scheduled runs keep no state between runs
