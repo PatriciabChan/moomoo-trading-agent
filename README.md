@@ -58,20 +58,26 @@ Single source of truth: `config/strategy.yaml`, shared by the live agent and the
 Backtest 2015-01-01 → 2026-11-24, fills at next open, 0.05% per side
 (`reports/backtest_report.md`):
 
-| | In-sample | Out-of-sample | SPY buy & hold |
+| Core-only | In-sample 2015-01-01 → 2025-11-23 | Out-of-sample 2025-11-24 → 2026-11-24 | SPY buy & hold, whole period 2015-01-01 → 2026-11-24 |
 |---|---|---|---|
-| CAGR (core-only) | 2.2% | 0.9% | 12.9% |
-| Sharpe (core-only) | 0.77 | 0.32 | 0.78 |
-| Max drawdown (core-only) | −4.0% | −2.1% | −33.7% |
-| Trades (core-only) | 53 | 5 | 1 |
+| CAGR | 2.2% | 0.9% | 12.9% |
+| Sharpe | 0.77 | 0.32 | 0.78 |
+| Max drawdown | −4.0% | −2.1% | −33.7% |
+| Trades | 53 | 5 | 1 |
 
-- The core-only config trades CAGR for a much shallower drawdown; it is not expected to
-  beat buy-and-hold on return.
-- The tested core+tactical config peaked at −6.5% drawdown (2020-02-19 → 2020-03-09) and
-  failed the OOS gate, so it is not the live configuration.
-- Risk rules in the backtest never bound on the core-only path: 0.0% of 2,983 rolling
-  10-day windows tripped the 1.5% daily-loss block or the 5% halt; worst 10-day drawdown
-  −3.2%, worst single day −1.05% (2016-06-24).
+- **Core-only was the fallback, not the plan.** The pre-registered > 0.70 OOS Sharpe gate
+  applied to the tactical sleeve; failing it (tactical OOS Sharpe 0.52 over
+  2025-11-24 → 2026-11-24) left the core-only configuration. Core-only's own
+  out-of-sample record is Sharpe 0.32 on 5 closed trades — too small a sample to judge.
+- Core-only trades CAGR for a much shallower drawdown; it is not expected to beat
+  buy-and-hold on return (out-of-sample: 0.9% vs 12.9% CAGR).
+- The tested core+tactical config peaked at −6.5% drawdown (whole period,
+  2020-02-19 → 2020-03-09) and failed the OOS gate, so it is not the live configuration.
+- Live gross exposure is effectively capped near 30% — two 15% core positions,
+  volatility-scaled; whole-period average 16.6%, peak 31.7%, against a 60% limit. That is
+  why the 1.5% daily-loss block and the 5% halt never bound on the core-only path:
+  0.0% of 2,983 rolling 10-day windows over the whole period, worst 10-day drawdown −3.2%,
+  worst single day −1.05% (2016-06-24).
 
 ## 4. Risk controls
 
@@ -198,12 +204,13 @@ no errors, no orders (the regime filter kept the agent in cash).
 - **`logs/decisions.jsonl` backfill pending.** Scheduled and Executor runs write their
   lines to `logs/decisions.md` (and the run archives); the jsonl currently holds only
   Desktop-session entries.
-- **Thin live record.** Three live sessions so far (two scheduled runs plus the Executor
-  session); nothing here proves edge.
+- **Live window is short.** The agent went live on 25 Nov 2026; remaining US sessions in
+  the competition window are 25 Nov and 27 Nov (half day, 13:00 ET close; 26 Nov is a
+  market holiday). Live results should not be read as evidence of the strategy's edge.
 - **Slack delivery not wired.** Schedule prompts describe conditional Slack output, but
   the schedules' `sinks` are empty; treat delivery as an open item.
-- **Core-only config not validated OOS.** Five out-of-sample round-trips is too few to
-  read either way (OOS Sharpe 0.32).
+- **Core-only config not validated out of sample.** Out-of-sample (2025-11-24 →
+  2026-11-24) Sharpe 0.32 on 5 closed round-trips is too small a sample to read either way.
 - **Dashboard and persistent peak tracking** are planned, not built.
 
 ## 10. Disclaimer

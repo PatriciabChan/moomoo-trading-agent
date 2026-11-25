@@ -9,15 +9,15 @@ The agent completed its first fully automated session on 25 Nov 22:45 SGT: a sch
 ## 1. Strategy and risk design
 
 ### 1.1 The backtest did not model the live risk halts
-- What: risk.yaml had a 1.5% daily-loss block and a 5% drawdown halt, but the backtest simulated neither. The tactical-inclusive run hit a 6.48% drawdown from 2020-02-19 (equity US$107,885.33) to 2020-03-09 (US$100,890.33), which would have tripped the halt.
+- What: risk.yaml had a 1.5% daily-loss block and a 5% drawdown halt, but the backtest simulated neither. Over the whole backtest period (2015-01-01 to 2026-11-24), the tactical-inclusive run hit a 6.48% drawdown from 2020-02-19 (equity US$107,885.33) to 2020-03-09 (US$100,890.33), which would have tripped the halt.
 - Found by: Qoder's review of the backtest against risk.yaml.
 - Fix: added both rules to the engine without changing thresholds; drawdown halt tested in "permanent" and "20-day reset" modes; added a competition-horizon analysis (rolling 10-day windows).
 - Evidence: backtest/backtest.py, reports/backtest_report.md, reports/trades_tested_core_tactical.csv
-- Result: 0.0% of the 2,983 rolling 10-day windows trigger either rule. Worst 10-day drawdown −3.2% (2020-02-19 to 2020-03-03); whole-period max drawdown on the core-only config −4.0% vs the −5% halt. Adding the guard changes nothing there: 58 trades, CAGR 2.1% and Sharpe 0.75 in all three modes. The halt only has teeth on the core+tactical config, whose −6.5% exceeds the −5% limit.
+- Result (whole period 2015-01-01 to 2026-11-24, core-only): 0.0% of the 2,983 rolling 10-day windows trigger either rule. Worst 10-day drawdown −3.2% (2020-02-19 to 2020-03-03); max drawdown −4.0% vs the −5% halt. Adding the guard changes nothing there: 58 trades, CAGR 2.1% and Sharpe 0.75 in all three modes — whole-period figures; the separately reported in-sample core-only Sharpe (2015-01-01 to 2025-11-23) is 0.77. The halt only has teeth on the core+tactical config, whose whole-period −6.5% exceeds the −5% limit.
 - Lesson: a backtest must include the same risk rules the live agent enforces, or its numbers overstate safety.
 
 ### 1.2 Tactical sleeve disabled; strategy runs core-only
-- What: the tactical sleeve failed the pre-registered out-of-sample Sharpe gate — 0.52 against > 0.70 required — and was the only failed acceptance check (max drawdown −6.5% < 15%, robustness-grid minimum Sharpe 0.53 ≥ 0.30, 363 tactical trades ≥ 100 all passed).
+- What: the tactical sleeve failed the pre-registered out-of-sample Sharpe gate — 0.52 against > 0.70 required over 2025-11-24 to 2026-11-24 — and was the only failed acceptance check (whole-period max drawdown −6.5% < 15%, in-sample robustness-grid minimum Sharpe 0.53 ≥ 0.30, 363 in-sample tactical trades ≥ 100 all passed). The gate applied to the tactical sleeve; core-only was the fallback, and its own out-of-sample Sharpe (0.32 on 5 closed trades) is too small a sample to judge.
 - Fix: tactical_enabled false in strategy.yaml with the reason recorded inline; exits still emitted so positions can always be closed.
 - Evidence: config/strategy.yaml, reports/backtest_report.md
 - Lesson: drop a component when out-of-sample evidence is weak, and record why. Nothing was re-tuned on the out-of-sample data afterwards.
