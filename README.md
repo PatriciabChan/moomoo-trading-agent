@@ -153,7 +153,11 @@ Build and deploy:
 5. After each session, run `.venv/Scripts/python.exe scripts/pull_runs.py` (or
    `--run-id srun_…` / `--schedule-id sched_…`). It lists the four schedules' runs with
    the PAT, saves each new run with every MCP tool call and its permission, and appends
-   new decision lines to `logs/decisions.md` in time order. Re-running is safe.
+   new decision lines to `logs/decisions.md` in time order. It then re-scans every saved
+   record: an order call with no decision line of its own becomes a
+   `reconstructed from run record` line, and a risk-monitor run that placed no orders
+   gets a `MONITOR_OK` heartbeat, both mirrored into `logs/decisions.jsonl` and deduped
+   by order id + action. Re-running is safe.
 
 Local checks:
 
@@ -201,9 +205,10 @@ no errors, no orders (the regime filter kept the agent in cash).
   so unless a state file survives, the −5% halt compares net assets with the starting
   balance rather than a previous high-water mark.
 - **Paper trading only.** All order paths are `sim_trade_*` against account ****9807.
-- **`logs/decisions.jsonl` backfill pending.** Scheduled and Executor runs write their
-  lines to `logs/decisions.md` (and the run archives); the jsonl currently holds only
-  Desktop-session entries.
+- **`logs/decisions.jsonl` backfill pending.** Runs write their own decision lines to
+  `logs/decisions.md` (and the run archives). The jsonl holds Desktop-session entries
+  plus reconstructed order lines and `MONITOR_OK` heartbeats derived from saved records,
+  not the runs' original lines.
 - **Live window is short.** The agent went live on 25 Nov 2026; remaining US sessions in
   the competition window are 25 Nov and 27 Nov (half day, 13:00 ET close; 26 Nov is a
   market holiday). Live results should not be read as evidence of the strategy's edge.
