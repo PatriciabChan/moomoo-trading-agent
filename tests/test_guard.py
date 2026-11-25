@@ -295,6 +295,7 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertEqual(verdict["rule"], "market_closed")
         self.assertTrue(verdict["pending"])
         self.assertEqual(verdict["pending_for"], "2026-11-25")
+        self.assertEqual(verdict["pending_for_basis"], guard.NO_CALENDAR)
         self.assertIn("pre-market", verdict["detail"])
         self.assertIn("pending for the next regular session", verdict["detail"])
 
@@ -306,6 +307,7 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertEqual(verdict["rule"], "market_closed")
         self.assertTrue(verdict["pending"])
         self.assertEqual(verdict["pending_for"], "2026-12-03")
+        self.assertEqual(verdict["pending_for_basis"], guard.NO_CALENDAR)
         self.assertIn("after-hours", verdict["detail"])
 
     def test_halt_flattening_on_weekend_is_rejected_pending(self):
@@ -316,7 +318,37 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertEqual(verdict["rule"], "market_closed")
         self.assertTrue(verdict["pending"])
         self.assertEqual(verdict["pending_for"], "2026-11-30")
+        self.assertEqual(verdict["pending_for_basis"], guard.NO_CALENDAR)
         self.assertIn("weekend", verdict["detail"])
+
+    def test_pending_for_uses_supplied_trading_calendar(self):
+        # 2026-11-26 is Thanksgiving: the weekday fallback would pick it, but the
+        # quote_trading_days calendar skips to Friday's half day.
+        acc = self.halted_one()
+        acc["trading_days"] = [
+            {"time": "2026-11-23", "trade_date_type": "WHOLE", "trade_second": 23400},
+            {"time": "2026-11-24", "trade_date_type": "WHOLE", "trade_second": 23400},
+            {"time": "2026-11-25", "trade_date_type": "WHOLE", "trade_second": 23400},
+            {"time": "2026-11-27", "trade_date_type": "MORNING", "trade_second": 12600},
+        ]
+        res = self.evaluate([sell(qty=1, price=700.0)], acc,
+                            now=dt.datetime(2026, 11, 25, 16, 5))
+
+        verdict = res["actions"][0]
+        self.assertEqual(verdict["rule"], "market_closed")
+        self.assertEqual(verdict["pending_for"], "2026-11-27")
+        self.assertEqual(verdict["pending_for_basis"], "quote_trading_days")
+        self.assertIn("quote_trading_days", verdict["detail"])
+
+    def test_pending_for_falls_back_when_calendar_is_exhausted(self):
+        acc = self.halted_one()
+        acc["trading_days"] = ["2026-11-24", "2026-11-25"]
+        res = self.evaluate([sell(qty=1, price=700.0)], acc,
+                            now=dt.datetime(2026, 11, 25, 16, 5))
+
+        verdict = res["actions"][0]
+        self.assertEqual(verdict["pending_for"], "2026-11-26")
+        self.assertEqual(verdict["pending_for_basis"], guard.NO_CALENDAR)
 
 
 if __name__ == "__main__":

@@ -432,20 +432,53 @@ def prev_close_equity(account, moomoo, today_et):
     return None, None, None
 
 
-def next_regular_session(now_et):
-    """Next weekday regular-session date (no holiday calendar)."""
+NO_CALENDAR = "next weekday (not checked against holidays)"
+
+
+def supplied_calendar(account, moomoo):
+    """Session dates from the agent's quote_trading_days payload, if it passed one.
+
+    Accepts ``account.trading_days`` / ``moomoo.trading_days`` as the
+    ``data.trading_days`` array (rows like ``{"time": "2026-11-27",
+    "trade_date_type": "MORNING"}``) or plain ``YYYY-MM-DD`` strings, and also the
+    raw ``quote_trading_days`` envelope. Returns a sorted list of dates, or [].
+    """
+    rows = account.get("trading_days") or moomoo.get("trading_days")
+    if not rows:
+        raw = moomoo.get("quote_trading_days")
+        if isinstance(raw, dict):
+            rows = (raw.get("data") or {}).get("trading_days")
+    dates = []
+    for row in rows or []:
+        value = (row.get("time") or row.get("date")) if isinstance(row, dict) else row
+        try:
+            dates.append(dt.date.fromisoformat(str(value)[:10]))
+        except (TypeError, ValueError):
+            continue
+    return sorted(set(dates))
+
+
+def next_regular_session(now_et, calendar=None):
+    """Next session date: from the supplied calendar when given, else next weekday."""
     day = now_et.date()
     if day.weekday() < 5 and now_et.time() < dt.time(9, 30):
-        return day
-    day += dt.timedelta(days=1)
-    while day.weekday() >= 5:
-        day += dt.timedelta(days=1)
-    return day
+        candidate = day
+    else:
+        candidate = day + dt.timedelta(days=1)
+    if calendar:
+        for d in calendar:
+            if d >= candidate:
+                return d
+        return None
+    while candidate.weekday() >= 5:
+        candidate += dt.timedelta(days=1)
+    return candidate
 
 
 def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
     moomoo = account.get("moomoo") or {}
     cash_info = moomoo.get("cash_info") or {}
+    calendar = supplied_calendar(account, moomoo)
     warnings = []
 
     # net assets and cash: account.json first, then the raw moomoo payload
@@ -726,16 +759,21 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
             if flatten_exit and in_regular_session:
                 window_waived = True
             elif flatten_exit:
-                session_day = next_regular_session(now_et)
+                session_day = next_regular_session(now_et, calendar)
+                basis = ("quote_trading_days" if calendar and session_day is not None
+                         else NO_CALENDAR)
+                if session_day is None:
+                    session_day = next_regular_session(now_et)
                 why = ("weekend" if not weekday else
                        "pre-market" if now_et.time() < dt.time(9, 30) else "after-hours")
                 verdicts.append(reject(
                     "market_closed",
                     f"market closed ({why}, {now_et.strftime('%H:%M')} ET): flattening "
                     f"SELL not placed; pending for the next regular session "
-                    f"({session_day.isoformat()})"))
+                    f"{session_day.isoformat()} ({basis})"))
                 verdict["pending"] = True
                 verdict["pending_for"] = session_day.isoformat()
+                verdict["pending_for_basis"] = basis
                 continue
             else:
                 why = "weekend" if not weekday else f"outside {t_open.strftime('%H:%M')}-{t_close.strftime('%H:%M')} ET"

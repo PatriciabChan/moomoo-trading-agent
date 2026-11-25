@@ -34,6 +34,13 @@ rejected while reducing exits stay allowed.
    }
    ```
 
+   Optionally include the session calendar from `quote_trading_days` as
+   `"trading_days": [{"time": "2026-11-27", "trade_date_type": "MORNING"}, ...]`
+   (the tool's `data.trading_days` array, or plain `YYYY-MM-DD` strings; a raw
+   `quote_trading_days` envelope under `moomoo` also works). It is used only to date a
+   pending halt-flattening exit; without it the guard assumes the next weekday and says
+   the date was not checked against holidays.
+
    `day_pnl` is **not an input**: the guard computes it itself, so every run uses the
    same formula. `peak_equity` does not have to be supplied either:
 
@@ -175,7 +182,7 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 | 3 | `options_not_allowed` | option-style symbols refused (`allow_options: false`) |
 | 4 | `no_short` | a SELL larger than the held quantity is rejected, never resized; shorting refused |
 | 5 | `time_window` | not in the first `no_trade_first_minutes` or last `no_trade_last_minutes` of the 09:30–16:00 ET session, weekdays only (no holiday calendar); a halt flattening SELL may waive these session-edge buffers only |
-| 5 | `market_closed` | a halt flattening SELL outside 09:30–16:00 ET (weekend, pre-market or after-hours) is rejected and marked pending for the next regular session (weekdays only, no holiday calendar) |
+| 5 | `market_closed` | a halt flattening SELL outside 09:30–16:00 ET (weekend, pre-market or after-hours) is rejected and marked pending for the next regular session: the next date in `trading_days` when the agent supplied the `quote_trading_days` calendar, otherwise the next weekday labelled "not checked against holidays" |
 | 6 | `duplicate_open_order` | no existing open order on the same symbol and side |
 | 7 | `daily_loss_block` | day P&L ≤ −`max_daily_loss_pct` of net assets blocks BUYs only |
 | 8 | `max_positions` | held + pending + newly approved symbols ≤ `max_positions` |
@@ -191,8 +198,11 @@ if it reduces an existing position (qty ≤ held, same account) and passes the c
 can still satisfy: account identity, whitelist, LIMIT, duplicate open order and max
 orders per run. During a halt only the session-edge buffers are waived, so a flattening
 SELL is allowed at 09:35 or 15:55 but not before 09:30, after 16:00 or at the weekend:
-there it is rejected `market_closed` with `pending: true` and `pending_for: <date>`
-(the next weekday session) for the runner to place then. The verdict `detail` records
+there it is rejected `market_closed` with `pending: true`, `pending_for: <date>` and
+`pending_for_basis` for the runner to place then. The date comes from the supplied
+`trading_days` calendar (`pending_for_basis: "quote_trading_days"`) when the agent passes
+one; without it the guard uses the next weekday and says so
+(`"next weekday (not checked against holidays)"`). The verdict `detail` records
 the rule that applied, e.g. `reducing exit allowed while day P&L is unavailable` or
 `flattening exit allowed during drawdown halt; no-trade window waived for halt
 flattening`. An oversized SELL is rejected with `no_short`, never resized.
@@ -226,8 +236,8 @@ carries `run.day_pnl_basis` (`session_close`, `today_marks_only`, or null) and
 `run.loss_since_start` (a baseline delta, never gated), mirrored under `inputs`. When
 `halt` is true, flatten at once: reducing SELLs are approved inside the regular session
 (session-edge buffers waived); outside it the rejection carries `rule: "market_closed"`,
-`pending: true` and `pending_for` (the next weekday session), and the runner places
-those flattening SELLs when that session opens. Any position the guard cannot approve
+`pending: true`, `pending_for` and `pending_for_basis` (calendar-checked or next weekday),
+and the runner places those flattening SELLs when that session opens. Any position the guard cannot approve
 must be liquidated by the runner.
 
 ## Guardrails
