@@ -1,7 +1,7 @@
 # Lessons learned: Moomoo x Qoder AI Trading Agent
 
-Period covered: 24–25 Nov 2026 (build and first live session). Evidence paths are relative to the repo root.
-Completed and path-checked 25 Nov 2026, 22:57 SGT.
+Period covered: 24–26 Nov 2026 (build, first live session and first post-freeze research). Evidence paths are relative to the repo root.
+First completed and path-checked 25 Nov 2026, 22:57 SGT; §1.4 added 26 Nov 2026.
 
 ## Summary
 The agent completed its first fully automated session on 25 Nov 22:45 SGT: a scheduled Cloud Agent run in a new session, using only approved tools, confirmed the competition account, ran signals and the risk guard, and correctly placed no orders because the regime filter was off (SPY −4.65% below its 200-day average). Getting there surfaced 11 issues. Most were found by verifying before acting, and every fix is logged.
@@ -26,6 +26,13 @@ The agent completed its first fully automated session on 25 Nov 22:45 SGT: a sch
 - What: on 25 Nov, SPY was −4.65%, QQQ −10.76%, IWM −6.29% and XLK −13.02% below their 200-day averages. The agent proposed no trades and placed none.
 - Evidence: logs/runs/2026-11-25/open-execution-srun_c730fcb553eb6f5f98a98b75.json
 - Lesson: in a falling market, standing aside is a valid, risk-controlled result.
+
+### 1.4 A T-bill risk-off sleeve was tested and not adopted
+- What: with the regime off and the account 100% in cash, a post-freeze variant parked each core symbol's 15% allocation in BIL (a 1–3 month Treasury bill ETF) while it was below its 200-day SMA — same signals, 0.05% per side, next-day-open fills and guard rules, BIL from yfinance (total return, complete from 2015, no SGOV splice).
+- Result: whole-period end equity US$127,850 frozen vs US$128,022 variant (+0.13%); CAGR 2.1% both, Sharpe 0.75 both, max drawdown −4.0% vs −3.9%, worst 10-day drawdown −3.2% both; the out-of-sample year is identical (0.9% CAGR, Sharpe 0.32, −2.1%). The sleeve was in T-bills 19.7% of invested time, but that time was concentrated where yields were nil — 233 of 251 sessions in 2022 (BIL +1.4%), 74 sessions in 2016 (+0.1%), 59 in 2020 (+0.4%) — while the 2023–26 4–5% rate era contained only 93 risk-off sessions. Its 116 fills cost US$953, leaving US$180 net over 59 rotations.
+- Decision: not adopted; the frozen core-only strategy is unchanged. The order path was already verified by the 25 Nov execution test and its rule-based exit. Revisit only after the competition, with a forward-looking rate assumption rather than this history.
+- Evidence: docs/decisions/2026-11-26-riskoff-variant.md, reports/variant_riskoff.md, backtest/variant_riskoff.py
+- Lesson: the sleeve's value depends on yields during the strategy's defensive periods, not on average yields. Check that overlap before adding a defensive asset.
 
 ## 2. Data and state
 
@@ -107,7 +114,6 @@ The agent completed its first fully automated session on 25 Nov 22:45 SGT: a sch
 - Separate jobs: signals propose, the guard approves, the executor only places approved orders, the auditor checks afterwards.
 
 ## Open items
-- Option A (stay in cash) or B (declared cash-equivalent sleeve): decision on 26 Nov.
 - Slack delivery for scheduled runs.
 - Dashboard built on logs/runs/.
 - Persistent peak tracking for the drawdown halt.

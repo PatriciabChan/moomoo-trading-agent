@@ -54,6 +54,10 @@ Single source of truth: `config/strategy.yaml`, shared by the live agent and the
 - **Tactical dip sleeve (disabled).** RSI(2) dip entries with a 2.0×ATR stop were tested
   and dropped by the pre-registered acceptance rule: out-of-sample Sharpe 0.52 against a
   > 0.70 gate. Exit logic is still emitted, so tactical positions could always be closed.
+- **Risk-off T-bill sleeve (tested, not adopted).** Parking each core symbol's 15% in BIL
+  while it is below SMA200 added +0.13% over the whole period (US$128,022 vs US$127,850)
+  and left the out-of-sample year identical, so core-only stays frozen — see
+  `docs/decisions/2026-11-26-riskoff-variant.md`.
 
 Backtest 2015-01-01 → 2026-11-24, fills at next open, 0.05% per side
 (`reports/backtest_report.md`):
@@ -176,7 +180,8 @@ Local checks:
 | `agents/` | Cloud Agent snapshots: template and schedule exports, `SCHEDULES.md`, `VERSIONS.md` |
 | `scripts/pull_runs.py` | Read-only run archiver: saves run metadata, final message and MCP calls; appends decision lines |
 | `backtest/` | `backtest.py`, the daily-bar engine behind the report |
-| `reports/` | Backtest report, trade CSVs, equity curve, lessons learned |
+| `reports/` | Backtest report, trade CSVs, equity curve, lessons learned, variant research |
+| `docs/decisions/` | Decision records for changes considered, including ones declined |
 | `logs/` | Live decisions, run archives, incidents, separated test records |
 | `data/` | `raw/` CSVs for the six ETFs (git-ignored download target); `fetch_klines.py` legacy bar helper |
 | `dashboard/` | Read-only web UI for positions and decisions — not implemented yet |
@@ -192,6 +197,7 @@ Local checks:
 | Change log, every config edit with before/after | `logs/incidents.md` |
 | Lessons learned, verified against the repo | `reports/lessons-learned.md` |
 | Backtest evidence | `reports/backtest_report.md`, `reports/trades*.csv`, `reports/equity_curve.png` |
+| Research decisions (accepted or declined) | `docs/decisions/` |
 | Config snapshots | `agents/template-*.json`, `agents/schedules-*.json`, `agents/SCHEDULES.md`, `agents/VERSIONS.md` |
 
 The first two scheduled runs are archived as
