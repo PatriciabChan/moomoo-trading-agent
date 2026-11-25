@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
 """Gate proposed actions against every limit in config/risk.yaml.
 
-Order of checks (first failure wins, per action):
-  account identity (all) -> account state (all) -> drawdown halt (all)
-  -> limit-only -> symbol whitelist -> options -> no shorts -> trading window
-  -> daily-loss block (buys) -> duplicate open order -> max positions
-  -> per-symbol cap -> gross exposure -> per-trade risk -> cash -> max orders.
+Order of checks:
+  all actions: account identity -> account state -> day-P&L resolution
+  -> drawdown halt (sets halt; new entries rejected per action)
+  per action (first failure wins):
+  limit-only -> symbol whitelist -> options -> trading window
+  -> duplicate open order -> reducing-sell check (no shorting)
+  -> drawdown halt / day-P&L-unavailable / daily-loss block (buys only)
+  -> max positions -> per-symbol cap -> gross exposure -> per-trade risk
+  -> cash -> max orders.
+
+Day P&L comes from one calculation (fills, marks and commissions), cross-checked
+against the total-asset move since a previous *session* close; a baseline figure
+such as the starting balance is reported as loss_since_start and never gates.
+Exits that reduce a held position stay allowed when day P&L is unavailable, when
+the daily-loss block is active, or during a drawdown halt. A halt flattening SELL
+may waive only the session-edge buffers; outside 09:30-16:00 ET it is rejected
+``market_closed`` and marked pending for the next regular session.
 
 Sources: risk.yaml for limits/identity, strategy.yaml for sleeve weights
 (tactical max_position_weight, portfolio caps). Without a workspace config/
-folder the copies in ../references/ are used. Fails closed: anything missing or
+folder the copies in ../references/ are used. Account state that is missing or
 malformed rejects everything. This script never places orders.
 """
 
@@ -172,10 +184,6 @@ def normalise_account(account):
 
 # ----------------------------------------------------------------------------- gate
 
-DAY_PNL_KEYS = ("day_pnl", "today_pnl", "today_pl", "daily_pnl", "day_pl",
-                "day_profit", "today_profit", "pnl_today", "net_pnl_today")
-
-
 def _first_num(mapping, keys):
     for key in keys:
         value = (mapping or {}).get(key)
@@ -222,6 +230,10 @@ def save_state(path, account_id, peak, net):
 QUOTE_LAST_KEYS = ("last_price", "current_price", "last", "price")
 QUOTE_PREV_KEYS = ("prev_close", "last_close", "prev_close_price", "previous_close")
 COST_KEYS = ("cost_basis", "cost_price", "avg_cost", "cost")
+COMMISSION_KEYS = ("commission", "fee", "fees", "total_fee",
+                   "commission_amount", "total_commission")
+PREV_EQUITY_KEYS = ("prev_close_net_assets", "prev_close_total_asset")
+CROSSCHECK_TOLERANCE = 1.0
 
 
 def _num(mapping, keys):
@@ -261,15 +273,19 @@ def _positions_qty(account, moomoo):
     return qty
 
 
-def reconstruct_day_pnl(account, moomoo, today_et):
-    """Build today's P&L from positions, today's deals and moomoo quotes.
+def calculate_day_pnl(account, moomoo, today_et):
+    """One formula for today's P&L, commissions included.
 
-    unrealised overnight: qty still held from yesterday x (last - prev close)
-    unrealised intraday:  qty bought today and still held x (last - today's avg fill)
-    realised:             today's sells x (fill - cost basis)
+    day_pnl = held since yesterday x (last - prev close)
+            + bought today and still held x (last - today's avg fill)
+            + today's sells x (fill - cost basis)
+            - commissions on every deal today
 
-    Returns (day_pnl, source, detail, missing). day_pnl is None when any required
-    quote, prev close or deal cost basis is unavailable, with missing naming it.
+    Returns (day_pnl, source, detail, missing). day_pnl is None when a required
+    quote, prev close, fill price or cost basis is unavailable, with missing
+    naming it. A deal without a commission field counts as zero and is listed
+    under detail["commissions"]["missing"]; evaluate() cross-checks the result
+    against the total-asset move since the previous close.
     """
     positions_qty = _positions_qty(account, moomoo)
     deals = moomoo.get("deals_today")
@@ -281,6 +297,9 @@ def reconstruct_day_pnl(account, moomoo, today_et):
     quotes = {norm_symbol(k): v for k, v in quotes.items()}
 
     buys, sells, symbols = {}, {}, set(positions_qty)
+    commission_total = 0.0
+    commission_by_symbol = {}
+    commission_missing = []
     for deal in deals:
         sym = norm_symbol(deal.get("symbol", ""))
         if not sym:
@@ -292,6 +311,13 @@ def reconstruct_day_pnl(account, moomoo, today_et):
             px = float(deal.get("price") or deal.get("fill_price") or 0)
         except (TypeError, ValueError):
             q = px = 0.0
+        commission = _num(deal, COMMISSION_KEYS)
+        if commission is None:
+            commission = 0.0
+            commission_missing.append(f"{sym} {side or 'deal'} qty {q:g}")
+        commission_total += commission
+        commission_by_symbol[sym] = round(
+            commission_by_symbol.get(sym, 0.0) + commission, 4)
         if side == "BUY" and q > 0:
             b = buys.setdefault(sym, {"qty": 0.0, "notional": 0.0})
             b["qty"] += q
@@ -301,7 +327,10 @@ def reconstruct_day_pnl(account, moomoo, today_et):
 
     detail = {"as_of_et": today_et.strftime("%Y-%m-%d"),
               "held_since_yesterday": [], "bought_today": [],
-              "realised_today": [], "total": 0.0}
+              "realised_today": [], "gross": 0.0,
+              "commissions": {"total": 0.0, "by_symbol": {},
+                              "missing": commission_missing},
+              "total": 0.0}
     missing = []
 
     def quote_for(sym):
@@ -372,8 +401,46 @@ def reconstruct_day_pnl(account, moomoo, today_et):
 
     if missing:
         return None, "positions_reconstruction", detail, missing
-    detail["total"] = round(total, 4)
-    return round(total, 4), "positions_reconstruction", detail, []
+
+    detail["gross"] = round(total, 4)
+    detail["commissions"]["total"] = round(commission_total, 4)
+    detail["commissions"]["by_symbol"] = commission_by_symbol
+    detail["total"] = round(total - commission_total, 4)
+    return detail["total"], "positions_reconstruction", detail, []
+
+
+def prev_close_equity(account, moomoo, today_et):
+    """Previous session's closing equity, its source, and its basis.
+
+    Only a figure labelled ``session_close`` may drive the day-P&L cross-check.
+    A scalar without ``prev_close_basis`` is treated as ``baseline`` (the
+    starting balance), which measures loss since start, not today's P&L.
+    ``nav_history`` rows carry their own date, so they are session closes.
+    """
+    basis = str(account.get("prev_close_basis") or "").strip().lower()
+    prev, key = _first_num(account, PREV_EQUITY_KEYS)
+    if prev is not None:
+        return (prev, f"account.{key}",
+                "session_close" if basis == "session_close" else "baseline")
+    hist = account.get("nav_history") or moomoo.get("nav_history") or []
+    today = today_et.date().isoformat()
+    rows = [h for h in hist
+            if str(h.get("date", "")) < today and _first_num(h, ["net_assets"])[0] is not None]
+    if rows:
+        latest = max(rows, key=lambda h: str(h["date"]))
+        return _first_num(latest, ["net_assets"])[0], "nav_history (previous close)", "session_close"
+    return None, None, None
+
+
+def next_regular_session(now_et):
+    """Next weekday regular-session date (no holiday calendar)."""
+    day = now_et.date()
+    if day.weekday() < 5 and now_et.time() < dt.time(9, 30):
+        return day
+    day += dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day += dt.timedelta(days=1)
+    return day
 
 
 def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
@@ -393,36 +460,71 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
         cash, cash_key = _first_num(cash_info, ["balance", "cash"])
         cash_source = f"moomoo.cash_info.{cash_key}" if cash_key else None
 
-    # today's P&L: explicit -> moomoo field -> now vs previous close -> fail closed
-    day_pnl, day_key = _first_num(account, ["day_pnl"])
-    day_source = "account.day_pnl" if day_pnl is not None else None
-    if day_pnl is None and account.get("day_pnl_pct") not in (None, ""):
-        day_pnl = float(account["day_pnl_pct"]) * (net or 0.0)
-        day_source = "account.day_pnl_pct x net_assets"
-    if day_pnl is None and net is not None:
-        day_pnl, day_key = _first_num(cash_info, DAY_PNL_KEYS)
-        day_source = f"moomoo.cash_info.{day_key}" if day_key else None
-    if day_pnl is None and net is not None:
-        prev, prev_src = _first_num(account, ["prev_close_net_assets"])
-        prev_src = "account.prev_close_net_assets" if prev is not None else None
-        if prev is None:
-            hist = account.get("nav_history") or moomoo.get("nav_history") or []
-            today = now_et.date().isoformat()
-            rows = [h for h in hist
-                    if str(h.get("date", "")) < today and _first_num(h, ["net_assets"])[0] is not None]
-            if rows:
-                latest = max(rows, key=lambda h: str(h["date"]))
-                prev = _first_num(latest, ["net_assets"])[0]
-                prev_src = "nav_history (previous close)"
-        if prev is not None:
-            day_pnl = net - prev
-            day_source = f"net_assets - {prev_src}"
+    # today's P&L: one calculation (fills and marks, commissions included),
+    # cross-checked against the total-asset move since the previous close
+    day_pnl, day_source, day_detail, recon_missing = calculate_day_pnl(
+        account, moomoo, now_et)
+    cross = None
+    loss_since_start = None
+    prev_equity, prev_src, prev_basis = prev_close_equity(account, moomoo, now_et)
+    if net is not None and prev_equity is not None:
+        current, cur_key = _first_num(cash_info, ["total_asset", "total_assets"])
+        if current is None:
+            current, cur_src = net, "net_assets"
+        else:
+            cur_src = f"moomoo.cash_info.{cur_key}"
+        delta_src = f"{cur_src} - {prev_src}"
+        delta = round(current - prev_equity, 4)
+        if prev_basis != "session_close":
+            # Not a previous close: report it, never gate on it.
+            loss_since_start = {"value": delta, "baseline": prev_equity,
+                                "source": prev_src,
+                                "note": "loss since start, not a daily figure; no gate uses it"}
+            warnings.append(
+                f"{prev_src} is a baseline, not a previous session close: {delta:.2f} "
+                f"since {prev_equity:.2f} is reported as loss_since_start and is not "
+                f"used as day P&L")
+        else:
+            cross = {"calculated": day_pnl, "total_asset_delta": delta,
+                     "current_equity_source": cur_src,
+                     "previous_close_source": prev_src,
+                     "total_asset_source": delta_src}
+            if day_pnl is None:
+                day_pnl = delta
+                day_source = f"total_asset: {delta_src}"
+                cross["selected"] = "total_asset_delta"
+            else:
+                diff = round(day_pnl - delta, 4)
+                cross["difference"] = diff
+                if abs(diff) > CROSSCHECK_TOLERANCE:
+                    if day_pnl <= delta:
+                        chosen, selected = day_pnl, "calculated"
+                    else:
+                        chosen, selected = delta, "total_asset_delta"
+                    warnings.append(
+                        f"day P&L sources differ by ${abs(diff):.2f}: calculation "
+                        f"{day_pnl:.2f}, total-asset delta {delta:.2f}; using the lower "
+                        f"figure {chosen:.2f} ({selected})")
+                    cross["selected"] = selected
+                    if selected == "calculated":
+                        day_source = (f"{day_source} (lower of {day_pnl:.2f} and "
+                                      f"{delta:.2f} total-asset delta)")
+                    else:
+                        day_source = (f"total_asset: {delta_src} (lower of {day_pnl:.2f} "
+                                      f"and {delta:.2f})")
+                    day_pnl = chosen
+                else:
+                    day_source = f"{day_source} (total-asset delta {delta:.2f} agrees within $1)"
+                    cross["selected"] = "calculated"
+            cross["selected_value"] = day_pnl
+    elif net is not None and day_pnl is not None:
+        warnings.append("no previous session close supplied: day P&L is today's marks "
+                        "only (no total-asset cross-check)")
 
-    # last resort: rebuild today's P&L from positions, today's deals and quotes
-    day_detail, recon_missing = None, []
-    if day_pnl is None:
-        day_pnl, day_source, day_detail, recon_missing = reconstruct_day_pnl(
-            account, moomoo, now_et)
+    if account.get("day_pnl") not in (None, ""):
+        warnings.append("account.day_pnl supplied but ignored: the guard computes day "
+                        "P&L itself (positions/deals/quotes with commissions, "
+                        "cross-checked against the total-asset move)")
 
     positions, open_orders, problems = normalise_account(account)
 
@@ -451,6 +553,7 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
             "net_assets_source": net_source,
             "cash_source": cash_source,
             "day_pnl_source": day_source,
+            "day_pnl_crosscheck": cross,
             "day_pnl_detail": day_detail,
             "peak_source": peak_source,
             "state_file": str(state_file),
@@ -501,33 +604,41 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
     if problems:
         return reject_all("account_state_invalid", "; ".join(problems))
 
-    # 3. today's P&L must be resolvable - fail closed and name the field
+    # 3. today's P&L: an unavailable figure blocks new entries, not exits
+    day_pnl_missing = None
     if day_pnl is None:
-        detail = ("day_pnl missing: no account.day_pnl or day_pnl_pct, no day-P&L field in the "
-                  "moomoo cash-info payload, no prev_close_net_assets and no nav_history entry "
-                  "before today (moomoo exposes no account NAV-history API)")
+        day_pnl_missing = ("day_pnl missing: could not calculate today's P&L from "
+                           "positions, quotes and deals, and no session-close "
+                           "cross-check was possible (no prev_close_net_assets labelled "
+                           "session_close / prev_close_total_asset and no nav_history "
+                           "entry before today; moomoo exposes no account NAV-history API)")
         if recon_missing:
-            detail += "; positions reconstruction missing: " + "; ".join(recon_missing)
-        detail += (". Supply day_pnl (or day_pnl_pct / nav_history), or supply quotes, "
-                   "prev_close and today's deals for positions reconstruction.")
-        return reject_all("day_pnl_unavailable", detail)
+            day_pnl_missing += "; calculation missing: " + "; ".join(recon_missing)
+        day_pnl_missing += (". Supply moomoo.positions, moomoo.quotes and "
+                            "moomoo.deals_today (a per-deal commission helps when "
+                            "known), plus a previous session close labelled "
+                            "prev_close_basis: \"session_close\" when one exists.")
 
     state_err = save_state(state_file, account.get("account_id"), peak, net)
     if state_err:
         warnings.append(state_err)
 
-    # 4. drawdown halt - flatten and stop
+    # 4. drawdown halt - no new entries; flattening exits stay allowed
+    halt_detail = None
     dd = net / peak - 1.0
     if dd <= -float(risk["max_drawdown_pct"]):
         result["halt"] = True
-        return reject_all(
-            "drawdown_halt",
-            f"net assets {net:.2f} are {dd * 100:.2f}% below peak {peak:.2f} "
-            f"(limit -{float(risk['max_drawdown_pct']) * 100:.1f}%): flatten all positions and halt",
-        )
+        halt_detail = (f"net assets {net:.2f} are {dd * 100:.2f}% below peak {peak:.2f} "
+                       f"(limit -{float(risk['max_drawdown_pct']) * 100:.1f}%): "
+                       f"flatten all positions and halt")
 
     result["account_check"] = {"ok": True, "rule": None, "detail": None,
+                               "day_pnl_available": day_pnl is not None,
+                               "halting": result["halt"],
                                "account_id_last4": last4(acc_id)}
+    result["run"]["day_pnl_basis"] = (
+        "session_close" if cross else ("today_marks_only" if day_pnl is not None else None))
+    result["run"]["loss_since_start"] = loss_since_start
 
     # session clock
     first_min = int(risk["no_trade_first_minutes"])
@@ -555,7 +666,7 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
     gross_room = max_gross * net - gross_now - open_buy_notional
     cash_room = cash - open_buy_notional
     projected_syms = set(held) | open_buy_syms
-    daily_loss_hit = (day_pnl / net) <= -daily_loss_pct
+    daily_loss_hit = day_pnl is not None and (day_pnl / net) <= -daily_loss_pct
 
     approved_count = 0
     verdicts = []
@@ -605,11 +716,31 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
         if is_option_symbol(sym):
             verdicts.append(reject("options_not_allowed", f"{sym} looks like an option; options disabled"))
             continue
-        # session window
+        # session window (halt flattening may waive only the session-edge buffers)
+        in_regular_session = (weekday and dt.time(9, 30) <= now_et.time() < dt.time(16, 0))
+        window_waived = False
         if not in_window:
-            why = "weekend" if not weekday else f"outside {t_open.strftime('%H:%M')}-{t_close.strftime('%H:%M')} ET"
-            verdicts.append(reject("time_window", f"{why} (no_trade_first/last_minutes)"))
-            continue
+            held_now = positions.get(sym, {}).get("qty", 0)
+            flatten_exit = (side == "SELL" and halt_detail
+                            and 0 < qty_in <= held_now)
+            if flatten_exit and in_regular_session:
+                window_waived = True
+            elif flatten_exit:
+                session_day = next_regular_session(now_et)
+                why = ("weekend" if not weekday else
+                       "pre-market" if now_et.time() < dt.time(9, 30) else "after-hours")
+                verdicts.append(reject(
+                    "market_closed",
+                    f"market closed ({why}, {now_et.strftime('%H:%M')} ET): flattening "
+                    f"SELL not placed; pending for the next regular session "
+                    f"({session_day.isoformat()})"))
+                verdict["pending"] = True
+                verdict["pending_for"] = session_day.isoformat()
+                continue
+            else:
+                why = "weekend" if not weekday else f"outside {t_open.strftime('%H:%M')}-{t_close.strftime('%H:%M')} ET"
+                verdicts.append(reject("time_window", f"{why} (no_trade_first/last_minutes)"))
+                continue
         # duplicate open order
         if any(o["symbol"] == sym and o["side"] == side for o in open_orders):
             verdicts.append(reject("duplicate_open_order", f"open {side} order already exists for {sym}"))
@@ -620,18 +751,39 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
             if held_qty <= 0 and not risk.get("allow_short", False):
                 verdicts.append(reject("no_short", f"no {sym} position to sell; shorting disabled"))
                 continue
+            if qty_in > held_qty and not risk.get("allow_short", False):
+                verdicts.append(reject(
+                    "no_short",
+                    f"SELL {qty_in} exceeds held {held_qty:g} of {sym}; "
+                    f"only reducing sells are allowed"))
+                continue
             if approved_count >= max_orders:
                 verdicts.append(reject("max_orders_per_run",
                                        f"already {approved_count} orders this run (limit {max_orders})"))
                 continue
             approved_count += 1
-            qty = min(qty_in, held_qty)
-            if qty < qty_in:
-                verdict["reductions"].append({"rule": "no_short", "from": qty_in, "to": qty})
-            verdicts.append(approve(qty))
+            verdicts.append(approve(qty_in))
+            notes = []
+            if halt_detail:
+                notes.append("flattening exit allowed during drawdown halt")
+                if window_waived:
+                    notes.append("no-trade window waived for halt flattening")
+            elif day_pnl_missing:
+                notes.append("reducing exit allowed while day P&L is unavailable")
+            if notes:
+                verdict["detail"] = verdict["detail"] + "; " + "; ".join(notes)
             continue
 
         # BUY
+        if halt_detail:
+            verdicts.append(reject("drawdown_halt",
+                                   f"{halt_detail}; new entries rejected during the halt"))
+            continue
+        if day_pnl_missing:
+            verdicts.append(reject("day_pnl_unavailable",
+                                   f"{day_pnl_missing} New entries are blocked until it "
+                                   f"resolves; reducing sells are still allowed."))
+            continue
         if daily_loss_hit:
             verdicts.append(reject("daily_loss_block",
                                    f"day P&L {day_pnl / net * 100:.2f}% <= -{daily_loss_pct * 100:.1f}%; no new entries"))
@@ -677,10 +829,13 @@ def evaluate(proposals, account, risk, strategy, now_et, state_path=None):
     result["summary"]["orders_remaining"] = max_orders - approved_count
     result["inputs"] = {
         "net_assets": net, "cash": cash, "peak_equity": peak,
-        "drawdown_pct": round(dd * 100, 4), "day_pnl": round(float(day_pnl), 2),
+        "drawdown_pct": round(dd * 100, 4),
+        "day_pnl": None if day_pnl is None else round(float(day_pnl), 2),
+        "day_pnl_basis": result["run"]["day_pnl_basis"],
+        "loss_since_start": loss_since_start,
         "net_assets_source": net_source, "cash_source": cash_source,
-        "day_pnl_source": day_source, "day_pnl_detail": day_detail,
-        "peak_source": peak_source,
+        "day_pnl_source": day_source, "day_pnl_crosscheck": cross,
+        "day_pnl_detail": day_detail, "peak_source": peak_source,
         "gross_now_pct": round(gross_now / net * 100, 2),
         "positions": len(held), "open_orders": len(open_orders),
         "max_positions": max_positions, "max_gross_exposure_pct": max_gross,
@@ -707,7 +862,7 @@ def summarize(actions):
 def main():
     ap = argparse.ArgumentParser(description="Risk gate for proposed actions; never places orders.")
     ap.add_argument("--proposals", required=True, help="JSON from strategy-signals")
-    ap.add_argument("--account", required=True, help="account state JSON (id, name, net_assets, cash, peak_equity, day_pnl, positions, open_orders)")
+    ap.add_argument("--account", required=True, help="account state JSON (id, name, net_assets, cash, positions, open_orders, moomoo.positions/quotes/deals_today/cash_info, optional prev_close_net_assets)")
     ap.add_argument("--now-et", help="override the New York clock, e.g. 2026-11-25T10:45:00")
     ap.add_argument("--state", help="peak state file (default <logs>/guard_state.json; write is best-effort)")
     ap.add_argument("--config-strategy")

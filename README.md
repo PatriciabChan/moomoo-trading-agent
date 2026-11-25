@@ -97,9 +97,9 @@ All limits live in `config/risk.yaml` and are enforced by `skills/risk-guard/scr
 | Max position size | 15% per symbol | guard |
 | Max gross exposure | 60% | guard (strategy.yaml caps it too) |
 | Risk per trade | 0.5% of net assets to the stop | guard |
-| Daily-loss block | −1.5% of net assets blocks new BUYs | guard |
-| Drawdown halt | −5% from peak rejects everything, flatten and halt | guard |
-| No-trade windows | first 15 min / last 10 min of the 09:30–16:00 ET session | guard |
+| Daily-loss block | −1.5% of net assets blocks new BUYs; exits allowed | guard |
+| Drawdown halt | −5% from peak rejects new BUYs and flattens positions (reducing exits allowed inside the regular session; outside it marked pending) | guard |
+| No-trade windows | first 15 min / last 10 min of the 09:30–16:00 ET session (halt flattening may waive only these buffers) | guard |
 | Max orders per run | 6 | guard |
 | No shorting / no options | `allow_short: false`, `allow_options: false` | guard |
 | Real-account and crypto order tools | 7 tools denied | template toolset (`always_deny` default) |
@@ -113,8 +113,12 @@ Three layers keep the real SG margin account untouched:
 3. **Guard identity check.** Any order whose account id or name is not the competition
    account is rejected before an order is built.
 
-The guard is fail-closed: missing positions, missing quotes, or an unresolvable day P&L
-rejects every action and names what was missing.
+The guard is fail-closed: missing account fields reject every action, and an
+unresolvable day P&L rejects every BUY while reducing exits still pass; each rejection
+names what was missing. Day P&L is computed once from positions, quotes and today's
+deals (commissions included); a previous close only feeds the cross-check when it is
+labelled `prev_close_basis: "session_close"`, otherwise it is reported as
+`loss_since_start` and never gated.
 
 ## 5. Schedules
 
@@ -165,6 +169,7 @@ Build and deploy:
 
 Local checks:
 
+- Guard tests: `.venv/Scripts/python.exe -m unittest discover -s tests -v`.
 - Backtest: `.venv/Scripts/python.exe backtest/backtest.py` regenerates
   `reports/backtest_report.md` and `reports/equity_curve.png`.
 

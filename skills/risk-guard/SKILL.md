@@ -7,7 +7,9 @@ version: 0.1.0
 # Risk guard
 
 The mandatory gate between a `strategy-signals` proposal and an order. It is
-**fail-closed**: missing or malformed account data rejects everything.
+**fail-closed**: missing or malformed account data rejects every action it cannot
+vouch for, and when day P&L is unavailable or a loss limit fires, new entries are
+rejected while reducing exits stay allowed.
 
 ## Inputs
 
@@ -20,6 +22,8 @@ The mandatory gate between a `strategy-signals` proposal and an order. It is
    {
      "account_id": "5829807",
      "account_name": "Moomoo x Qoder AI Paper Trading Agent Challenge",
+     "prev_close_net_assets": 99000.0,
+     "prev_close_basis": "session_close",
      "positions": {"US.SPY": {"qty": 21, "market_value": 12667.2, "sleeve": "core",
                               "entry_date": "2026-10-02", "entry_price": 655.1}},
      "open_orders": [{"symbol": "US.QQQ", "side": "BUY", "qty": 5, "limit_price": 601.4}],
@@ -30,26 +34,45 @@ The mandatory gate between a `strategy-signals` proposal and an order. It is
    }
    ```
 
-   `day_pnl` and `peak_equity` do **not** have to be supplied. The guard resolves
-   them itself, in this order:
+   `day_pnl` is **not an input**: the guard computes it itself, so every run uses the
+   same formula. `peak_equity` does not have to be supplied either:
 
    | Field | Resolution order | If unresolved |
    |---|---|---|
    | `net_assets` | `account.net_assets` → `moomoo.cash_info.total_asset` | reject all: `account_state_invalid` |
    | `cash` | `account.cash` → `moomoo.cash_info.balance` | reject all: `account_state_invalid` |
-   | `day_pnl` | `account.day_pnl` → `account.day_pnl_pct` × net → day-P&L key in `moomoo.cash_info` (`day_pnl`, `today_pnl`, `today_pl`, `daily_pnl`, …) → `net_assets − prev_close_net_assets` → `net_assets − latest nav_history row dated before today` → positions reconstruction (below) | reject all: `day_pnl_unavailable` |
+   | `day_pnl` | the positions/deals/quotes calculation below (commissions included); cross-checked only against a previous close labelled `session_close` (or a `nav_history` row): when the two differ by more than $1 the lower figure wins and both are logged in `run.day_pnl_crosscheck` | reject BUYs: `day_pnl_unavailable` (reducing SELLs still allowed) |
    | `peak_equity` | `max(strategy.backtest.start_equity, net_assets)`, raised to the recorded peak in `<logs>/guard_state.json` when that file exists and belongs to this account | net assets missing |
+
+   **A previous close must say what it is.** `account.prev_close_net_assets` /
+   `prev_close_total_asset` is treated as a **session close** only when
+   `account.prev_close_basis` is `"session_close"`; a `nav_history` row dated before
+   today is a session close by construction. Any other scalar prev close is a
+   **baseline** (typically the US$100,000 starting balance): the difference is
+   reported as `run.loss_since_start` (mirrored in `inputs.loss_since_start`) and
+   **no gate uses it**, because it measures loss since the start, not today's P&L.
+   Cloud runs have no session-close source today, so the release behaviour is
+   `day_pnl` from the calculation only (`run.day_pnl_basis: "today_marks_only"`),
+   with `loss_since_start` informational.
+
+   A supplied `account.day_pnl` / `day_pnl_pct` is **ignored** and noted in
+   `run.warnings`: accepting a caller's figure is what let two runs on 25 Nov 2026
+   report −2.77 and −4.76 for the same day. The guard's own figure includes commission
+   and is cross-checked, so it does not depend on the caller's arithmetic.
 
    Verified against the live competition account on 2026-11-25:
    `sim_trade_cash_info` returns only `balance, hold, long_mv, max_power_long, mv,
    realized_profit, short_mv, total_asset, unrealized_profit` - there is **no day-P&L
    field and no NAV-history API** (both P&L fields come back `null`). `account_funds`
    refuses the competition sim account ("MCP authorization is required"), and the
-   remote MCP now answers a headless PAT with OAuth 409. So the agent either puts the
-   day's P&L into `account.json` itself, or supplies positions, quotes and today's
-   deals for the reconstruction below. If it supplies neither, the guard returns
-   `day_pnl_unavailable` naming exactly what is missing and rejects everything. It
-   never guesses, and it never proceeds without a daily-loss check.
+   remote MCP now answers a headless PAT with OAuth 409. So the agent must supply
+   positions, quotes and today's deals (commission is not available, so deals carry
+   none and land in `commissions.missing`). A previous-close total asset helps only
+   when it is labelled `prev_close_basis: "session_close"`, and no such source exists
+   in cloud runs today. Without the calculation inputs the guard returns
+   `day_pnl_unavailable` naming exactly what is missing and rejects every BUY
+   (reducing SELLs still pass). It never guesses, and it never proceeds with a new
+   entry without a daily-loss check.
 
    **Peak persistence is not proven.** The guard writes
    `<logs>/guard_state.json` (or `--state PATH`) after every successful check,
@@ -60,18 +83,19 @@ The mandatory gate between a `strategy-signals` proposal and an order. It is
    regardless of how high equity previously ran. Any peak beyond the starting balance
    is a bonus that exists only when the state file survives.
 
-### Positions reconstruction (last day-P&L source)
+### Day P&L calculation (single formula) and total-asset cross-check
 
-When no balance- or history-based figure exists, the guard rebuilds today's P&L from
-the raw moomoo inputs in `account.json` (US/Eastern trading date):
+The guard computes today's P&L from the raw moomoo inputs in `account.json`
+(US/Eastern trading date):
 
 ```json
 "moomoo": {
   "positions": [{"symbol": "US.SPY", "qty": 12}],
   "quotes": {"US.SPY": {"last_price": 718.0, "prev_close": 715.0}},
   "deals_today": [
-    {"symbol": "US.SPY", "side": "BUY",  "qty": 2, "price": 716.5},
-    {"symbol": "US.SPY", "side": "SELL", "qty": 4, "price": 719.0, "cost_basis": 712.5}
+    {"symbol": "US.SPY", "side": "BUY",  "qty": 2, "price": 716.5, "commission": 0.99},
+    {"symbol": "US.SPY", "side": "SELL", "qty": 4, "price": 719.0,
+     "cost_basis": 712.5, "commission": 0.99}
   ]
 }
 ```
@@ -80,6 +104,7 @@ the raw moomoo inputs in `account.json` (US/Eastern trading date):
 day_pnl = held_since_yesterday × (last_price − prev_close)
         + bought_today_still_held × (last_price − today's average fill)
         + Σ today's sells (fill_price − cost_basis) × qty
+        − Σ commissions on today's deals
 ```
 
 - `held_since_yesterday` defaults to `current qty − today's bought qty`; an explicit
@@ -87,14 +112,40 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 - Overnight and intraday unrealised parts use the quote's `last_price` (aliases
   `current_price`, `last`, `price`) and `prev_close` (aliases `last_close`,
   `prev_close_price`, `previous_close`). `cost_basis` aliases: `cost_price`,
-  `avg_cost`, `cost`.
+  `avg_cost`, `cost`. Commission aliases: `commission`, `fee`, `fees`, `total_fee`,
+  `commission_amount`, `total_commission`.
+- **Commission is not returned by moomoo.** `sim_trade_history_order_list` has no
+  commission field, so deals built from it count as zero commission and are listed in
+  `detail.commissions.missing`; day P&L then excludes roughly $1 per fill. Supply a
+  per-deal `commission` when you have one; a session-close cross-check also catches
+  the gap, because the total-asset move includes it.
+- **Where the raw inputs come from.** `sim_trade_cash_info` → `moomoo.cash_info`;
+  `sim_trade_position_list` → `moomoo.positions` (keep `avg_cost` for cost basis);
+  `quote_stock_quote` → `moomoo.quotes` `last_price` + `prev_close`; today's filled
+  orders from `sim_trade_history_order_list` (status 4 = filled, `avg_fill_price`,
+  `cum_qty`, `create_time`) → `moomoo.deals_today`, with each SELL's `cost_basis`
+  taken from the position's `avg_cost`.
+- **Cross-check.** When a previous close is labelled `session_close` (or comes from a
+  `nav_history` row dated before today), the guard also computes
+  `net_assets − previous close total assets`. If
+  the two differ by more than **$1**, the **lower** figure is used and both are
+  recorded in `run.day_pnl_crosscheck` (and a warning names the difference); within
+  $1 the calculation is kept. The asset move includes commissions even when the deals
+  do not report them, so a missing commission field cannot make the loss look smaller.
+- A deal without a commission field counts as zero and is listed in
+  `day_pnl_detail.commissions.missing`; a session-close cross-check corrects it when
+  one exists, and otherwise it is the only signal that commission is missing.
 - **No positions and no deals today** → `day_pnl = 0`, source `no_exposure_today`.
-- **Any quote, prev close, fill price or cost basis missing** → `day_pnl_unavailable`,
-  with the detail naming each missing piece (e.g. `quote for US.SPY (last_price and
-  prev_close)`); everything is rejected.
-- The source is recorded as `day_pnl_source: "positions_reconstruction"` (or
-  `no_exposure_today`) in the verdict and in every decision-logger line, with the
-  per-symbol breakdown in `run.day_pnl_detail` / `inputs.day_pnl_detail`.
+- **Any quote, prev close, fill price or cost basis missing, and no session-close
+  cross-check figure** → `day_pnl_unavailable`, with the detail naming each missing
+  piece (e.g. `quote for US.SPY (last_price and prev_close)`); every BUY is rejected,
+  reducing SELLs still pass.
+- The source is recorded as `day_pnl_source` (e.g. `positions_reconstruction`,
+  `no_exposure_today`, or `total_asset: moomoo.cash_info.total_asset - account.prev_close_net_assets`) in the
+  verdict and in every decision-logger line, with `run.day_pnl_basis` /
+  `run.loss_since_start` alongside it (the logger copies the basis into each jsonl
+  record), the per-symbol breakdown in `run.day_pnl_detail` / `inputs.day_pnl_detail`
+  and the two compared figures in `run.day_pnl_crosscheck`.
 
 3. Run:
 
@@ -117,13 +168,14 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 |---|---|---|
 | 0 | `account_identity` | account id **and** name equal `competition_account_id/_name`; else reject all |
 | 0 | `account_state_invalid` | net assets > 0, cash ≥ 0, positions parseable |
-| 0 | `day_pnl_unavailable` | a day P&L figure was resolvable; else reject all, naming the missing field |
-| 0 | `drawdown_halt` | net assets ≤ −`max_drawdown_pct` below peak: reject all, flatten and halt |
+| 0 | `day_pnl_unavailable` | day P&L resolved (calculation, or a session-close cross-check); else reject every BUY, naming the missing input - reducing SELLs still pass |
+| 0 | `drawdown_halt` | net assets ≤ −`max_drawdown_pct` below peak: `halt: true`, reject every BUY; reducing SELLs are approved inside the regular session so positions can be flattened (see `market_closed`) |
 | 1 | `limit_only` | `order_type` LIMIT and a positive `limit_price` on every action |
 | 2 | `symbol_not_allowed` | symbol ∈ `allowed_symbols` |
 | 3 | `options_not_allowed` | option-style symbols refused (`allow_options: false`) |
-| 4 | `no_short` | SELL capped to the held quantity; shorting refused |
-| 5 | `time_window` | not in the first `no_trade_first_minutes` or last `no_trade_last_minutes` of the 09:30–16:00 ET session, weekdays only (no holiday calendar) |
+| 4 | `no_short` | a SELL larger than the held quantity is rejected, never resized; shorting refused |
+| 5 | `time_window` | not in the first `no_trade_first_minutes` or last `no_trade_last_minutes` of the 09:30–16:00 ET session, weekdays only (no holiday calendar); a halt flattening SELL may waive these session-edge buffers only |
+| 5 | `market_closed` | a halt flattening SELL outside 09:30–16:00 ET (weekend, pre-market or after-hours) is rejected and marked pending for the next regular session (weekdays only, no holiday calendar) |
 | 6 | `duplicate_open_order` | no existing open order on the same symbol and side |
 | 7 | `daily_loss_block` | day P&L ≤ −`max_daily_loss_pct` of net assets blocks BUYs only |
 | 8 | `max_positions` | held + pending + newly approved symbols ≤ `max_positions` |
@@ -133,6 +185,18 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
 | 12 | `insufficient_cash` | cumulative approved notional ≤ cash minus open-order reservations |
 | 13 | `max_orders_per_run` | at most `max_orders_per_run` approved orders |
 
+**Exits are never locked out.** When day P&L is unavailable, the daily-loss block is
+active, or a drawdown halt has fired, only BUYs are rejected. A SELL is approved only
+if it reduces an existing position (qty ≤ held, same account) and passes the checks it
+can still satisfy: account identity, whitelist, LIMIT, duplicate open order and max
+orders per run. During a halt only the session-edge buffers are waived, so a flattening
+SELL is allowed at 09:35 or 15:55 but not before 09:30, after 16:00 or at the weekend:
+there it is rejected `market_closed` with `pending: true` and `pending_for: <date>`
+(the next weekday session) for the runner to place then. The verdict `detail` records
+the rule that applied, e.g. `reducing exit allowed while day P&L is unavailable` or
+`flattening exit allowed during drawdown halt; no-trade window waived for halt
+flattening`. An oversized SELL is rejected with `no_short`, never resized.
+
 Sizing: every BUY is capped by all applicable limits; the smallest cap wins and each
 cap that lowered the quantity is listed under `reductions`.
 
@@ -140,7 +204,8 @@ cap that lowered the quantity is listed under `reductions`.
 
 ```json
 {
-  "account_check": {"ok": true, "rule": null, "account_id_last4": "9807"},
+  "account_check": {"ok": true, "rule": null, "day_pnl_available": true,
+                    "halting": false, "account_id_last4": "9807"},
   "halt": false,
   "summary": {"proposed": 2, "approved": 1, "rejected": 1, "resized": 1},
   "actions": [
@@ -156,15 +221,22 @@ cap that lowered the quantity is listed under `reductions`.
 }
 ```
 
-`verdict` is `APPROVED` or `REJECTED`; `rule` is null when approved. When
-`halt` is true the runner must liquidate every position outside this skill.
+`verdict` is `APPROVED` or `REJECTED`; `rule` is null when approved. Every run also
+carries `run.day_pnl_basis` (`session_close`, `today_marks_only`, or null) and
+`run.loss_since_start` (a baseline delta, never gated), mirrored under `inputs`. When
+`halt` is true, flatten at once: reducing SELLs are approved inside the regular session
+(session-edge buffers waived); outside it the rejection carries `rule: "market_closed"`,
+`pending: true` and `pending_for` (the next weekday session), and the runner places
+those flattening SELLs when that session opens. Any position the guard cannot approve
+must be liquidated by the runner.
 
 ## Guardrails
 
 - **Never places orders** - it only returns verdicts.
 - **Identity first**: a wrong account id or name rejects the entire run.
-- **Fail closed**: unknown symbols, missing fields, unresolvable day P&L, stale or
-  inconsistent account data all reject rather than pass.
+- **Fail closed**: unknown symbols, missing account fields and stale or inconsistent
+  account data reject; an unresolvable day P&L rejects every BUY and allows only
+  reducing exits. A baseline figure never passes for day P&L.
 - **No state assumption**: the guard works from the moomoo payload alone; the state
   file is best-effort and its absence only lowers the peak to the starting balance.
 - Thresholds are read from `config/risk.yaml` and `config/strategy.yaml` (or the

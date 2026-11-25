@@ -28,3 +28,24 @@ The three zips share the same `references/strategy.yaml` and `references/risk.ya
 as the workspace `config/` (checked by hash at packaging time). Any config change
 means a new zip, a new upload, and a new row here - do not edit `references/` inside
 an installed skill.
+
+## Pending release (branch `fix/day-pnl-commission`, 2026-11-26)
+
+`config/risk.yaml` changed by **comment only**: the `max_daily_loss_pct` and
+`max_drawdown_pct` comments now state "block new entries for the day; exits still
+allowed" and "flatten and halt (reducing exits always allowed)". Every limit value is
+unchanged, but the bytes differ from the copy frozen in the uploaded `risk-guard.zip`,
+so the packaging hash check will flag drift until the release is re-zipped and
+uploaded.
+
+| File | SHA-256 before (frozen in the uploaded zips) | SHA-256 now (workspace) |
+|---|---|---|
+| `config/risk.yaml` | `e3dbaf0fd99805ae342cbf3dcf85ee6389ed6af5648625bde5083acc54e88bb0` | `4328ed00236003ee4c08ba9e213ad89b8459565f9a161286ed3ebc3926303ce4` |
+| `skills/risk-guard/references/risk.yaml` | `e3dbaf0fd99805ae342cbf3dcf85ee6389ed6af5648625bde5083acc54e88bb0` | `4328ed00236003ee4c08ba9e213ad89b8459565f9a161286ed3ebc3926303ce4` |
+
+The same pending release changes risk-guard (`guard.py`, `SKILL.md`, `README.md`) and
+decision-logger (`log_decision.py`, `SKILL.md`) plus the guard tests. None of it is
+uploaded; until the three zips are rebuilt and new rows are added above, the deployed
+skills remain the versions in the table and must not be treated as matching this
+workspace.
+
