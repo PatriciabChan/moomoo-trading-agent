@@ -1,0 +1,204 @@
+{
+  "session_id": "sess_00wkmvdx4wcn41a4tfzg",
+  "kind": "manual cloud session (EXECUTION_TEST)",
+  "title": "Manual",
+  "source_type": "api",
+  "status": "idle",
+  "created_at_utc": "2026-11-25T15:12:14Z",
+  "created_at_sgt": "2026-11-25 23:12:14 SGT",
+  "template": {
+    "id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+    "name": "moomoo-trader",
+    "version": 13
+  },
+  "usage": {
+    "credits": 1,
+    "model_credits": 0.82,
+    "sandbox_runtime_credits": 0.18,
+    "total_credits": 1
+  },
+  "stats": {
+    "active_seconds": 60,
+    "duration_seconds": 5825
+  },
+  "order_evidence": {
+    "order_id": "3311558",
+    "symbol": "US.SPY",
+    "side": "BUY",
+    "limit_price": 702.9,
+    "fill_price": 702.075,
+    "qty": 1,
+    "status": "FILLED",
+    "filled_in_seconds": 3,
+    "note": "EXECUTION_TEST order-path check (declared test)",
+    "guard_verdict": "APPROVED (from session's final message; guard ran in-sandbox)"
+  },
+  "final_message": "EXECUTION_TEST complete — order path verified end-to-end.\n\n**Market & account**\n- US market open: 2026‑11‑25 10:12 ET (Wed), SPY state AFTERNOON, ~42 min into session — inside the 09:45–15:50 ET trade window.\n- Account 5829807 — \"Moomoo x Qoder AI Paper Trading Agent Challenge\" (market_id 100), confirmed by identity before ordering. Flat before: 0 positions, 0 orders (no open orders in a 30‑day lookback), cash = net assets = $100,000.00.\n\n**Proposal**\n- BUY 1 US.SPY, LIMIT @ 702.90 (current ask 702.90; last 702.86, bid 702.84), sleeve `execution_test`, reason \"EXECUTION_TEST: one-share verification of the order path; declared, not a strategy signal\".\n\n**risk-guard verdict: APPROVED** (no resize, no reductions)\n- Identity OK (id + name exact), net assets $100,000 (start‑equity peak, drawdown 0%), day P&L $0.00 via `no_exposure_today`, limit-only ✓, symbol whitelisted ✓, no options/short ✓, time window ✓, no duplicate open order ✓, daily loss not hit ✓, positions 0→1 ≤ 6 ✓, per-symbol 0.70% ≤ 10% tactical cap ✓, gross 0.70% ≤ 60% ✓, cash sufficient ✓, 1 of 6 orders ✓. `--now-et 2026-11-25T10:12:30`, state file `/data/logs/guard_state.json`.\n\n**Order**\n- Order ID **3311558**, placed via `sim_trade_input_order` (limit, intraday, acc 5829807/market 100), note \"EXECUTION_TEST order-path check (declared test)\".\n- Status **FILLED** (status 4) — filled in 3 s, first poll, well inside the 2‑minute budget.\n- Fill: **1 sh @ 702.075** (0.83 inside the 702.90 limit). Position now 1 SPY, avg cost 702.075, mark 701.97.\n\n**Account after**\n- Net assets **$99,998.97** (long MV $702.03 + cash $99,296.935; balance debited $703.07, i.e. ~$0.99 above fill notional).\n\n**Logging** — run prefix `exectest-`, two append‑only entries in `/data/logs/decisions.jsonl` + `decisions.md` (pre‑trade APPROVED, post‑trade with fill/order id), account shown as `****9807`. `SLACK_WEBHOOK_URL` unset → local‑only copies, reported as such.\n\nNo other orders placed or cancelled.",
+  "mcp_tool_calls": [
+    {
+      "tool_use_id": "evt_00wkmw8n6gr9connknxz",
+      "name": "quote_market_state",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "code_list": [
+          "US.SPY"
+        ]
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"market_state_list\":[{\"code\":\"US.SPY\",\"market_state\":\"AFTERNOON\",\"sc_name\":\"标普500ETF-SPDR\",\"stock_name\":\"SPDR S\\u0026P 500 ETF\",\"tc_name\":\"標普500指數ETF-SPDR\",\"time_date\":20261125,\"total_seconds\":23400,\"trade_section\":[{\"begin_timestamp\":1795617000,\"end_timestamp\":1795640400,\"trade_section_type\":12}],\"traded_seconds\":2551}]}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmw8tp5q0wp6rrp1k",
+      "name": "sim_trade_account_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {},
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"accounts\":[{\"account_id\":\"5834588\",\"account_title\":\"SG Stock Paper Trading\",\"account_type\":1,\"broker_id\":0,\"intra_account_id\":0,\"market_id\":14},{\"account_id\":\"5834589\",\"account_title\":\"JP Stock Paper Trading\",\"account_type\":1,\"broker_id\":0,\"intra_account_id\":0,\"market_id\":16},{\"account_id\":\"5834590\",\"account_title\":\"US Futures Paper Trading\",\"account_type"
+    },
+    {
+      "tool_use_id": "evt_00wkmwe2xgzcwcheh2lj",
+      "name": "sim_trade_cash_info",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807"
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"balance\":\"100000\",\"hold\":\"0\",\"long_mv\":\"0\",\"max_power_long\":\"200000\",\"mv\":\"0\",\"realized_profit\":null,\"short_mv\":\"0\",\"total_asset\":\"100000\",\"unrealized_profit\":null}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmwe967eo0k3m28oq",
+      "name": "sim_trade_position_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"positions\":[]}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmwel67xmpdkl2t5a",
+      "name": "quote_stock_quote",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "code_list": [
+          "US.SPY"
+        ]
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"quote_list\":[{\"after_market\":{\"amplitude\":0.5718,\"change_rate\":-0.335,\"change_val\":-2.41,\"high_price\":719.18,\"low_price\":715.07,\"price\":716.37,\"turnover\":4519809240.997,\"volume\":6286824},\"amplitude\":1.336,\"code\":\"US.SPY\",\"dark_status\":\"N/A\",\"data_date\":\"2026-11-25\",\"data_time\":1795619555239,\"event_contract_ex_data\":{\"liquidity\":\"\",\"open_interest\":\"\",\"sett"
+    },
+    {
+      "tool_use_id": "evt_00wkmwlsj8269nkcuffd",
+      "name": "quote_market_snapshot",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "code_list": [
+          "US.SPY"
+        ]
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"snapshot_list\":[{\"after_amplitude\":0.5718,\"after_change_rate\":-0.335,\"after_change_val\":-2.41,\"after_high_price\":719.18,\"after_low_price\":715.07,\"after_price\":716.37,\"after_turnover\":4519809240.997,\"after_volume\":6286824,\"amplitude\":1.336,\"ask_price\":702.9,\"ask_vol\":100,\"avg_price\":701.342413533,\"bid_ask_ratio\":79.592,\"bid_price\":702.84,\"bid_vol\":880,\"cir"
+    },
+    {
+      "tool_use_id": "evt_00wkmwrpu0c8xs6wxm38",
+      "name": "sim_trade_history_order_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100,
+        "page_size": 50,
+        "time_begin": 1795564800000000,
+        "time_end": 1795651200000000
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"orders\":[]},\"pagination\":{\"has_more\":false,\"next_key\":\"0\"}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmxj6kuxa8hc5jz40",
+      "name": "sim_trade_history_order_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100,
+        "page_size": 50,
+        "time_begin": 1792972800000000,
+        "time_end": 1795651200000000
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"orders\":[]},\"pagination\":{\"has_more\":false,\"next_key\":\"0\"}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmxs54qakgjioo78m",
+      "name": "sim_trade_input_order",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100,
+        "order_side": 1,
+        "order_trade_time_type": 1,
+        "order_type": 1,
+        "price": "702.90",
+        "qty": "1",
+        "symbol": "US.SPY",
+        "text": "EXECUTION_TEST order-path check (declared test)"
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"order_id\":\"3311558\"}}"
+    },
+    {
+      "tool_use_id": "evt_00wkmxxpt2z9cxpj3i18",
+      "name": "sim_trade_history_order_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100,
+        "page_size": 50,
+        "time_begin": 1795564800000000,
+        "time_end": 1795651200000000
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"orders\":[{\"aux_price\":null,\"avg_fill_price\":\"702.075\",\"create_time\":\"1795619580000000\",\"cum_qty\":\"1\",\"market\":2,\"order_id\":\"3311558\",\"order_trade_time_type\":1,\"order_type\":1,\"price\":\"702.9\",\"qty\":\"1\",\"side\":1,\"status\":4,\"stock_name\":\"SPDR S\\u0026P 500 ETF\",\"symbol\":\"SPY\",\"text\":\"EXECUTION_TEST order-path check (declared test)\",\"time_in_force\":0,\"update_ti"
+    },
+    {
+      "tool_use_id": "evt_00wkmy3a9wni92dzxfti",
+      "name": "sim_trade_position_list",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807",
+        "market": 100
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"positions\":[{\"buy_avg_price\":\"702.075\",\"cost_price\":\"702.075\",\"cur_price\":\"701.97\",\"market\":100,\"mv\":\"701.97\",\"profit\":\"-0.105\",\"profit_ratio\":\"-0.01495566712958017\",\"pstn_id\":\"728544\",\"pstn_type\":0,\"qty\":\"1\",\"qty_avbl\":\"1\",\"realized_profit\":null,\"stock_name\":\"SPDR S\\u0026P 500 ETF\",\"symbol\":\"SPY\",\"today_buy_avg_price\":null,\"today_buy_qty\":null,\"today_buy"
+    },
+    {
+      "tool_use_id": "evt_00wkmy3io1o1sxcj635e",
+      "name": "sim_trade_cash_info",
+      "mcp_server_name": "moomoo",
+      "permission": "allow",
+      "input": {
+        "acc_id": "5829807"
+      },
+      "is_error": false,
+      "result_excerpt": "{\"ret_code\":0,\"ret_msg\":\"success\",\"data\":{\"balance\":\"99296.935\",\"hold\":\"0\",\"long_mv\":\"702.03\",\"max_power_long\":\"199295.9\",\"mv\":\"702.03\",\"realized_profit\":null,\"short_mv\":\"0\",\"total_asset\":\"99998.965\",\"unrealized_profit\":null}}"
+    }
+  ],
+  "totals": {
+    "mcp_calls": 12,
+    "mcp_errors": 0,
+    "events": 133,
+    "messages": 2
+  },
+  "pulled_at_sgt": "2026-11-26 00:49:47 SGT"
+}

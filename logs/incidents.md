@@ -77,3 +77,19 @@ Policies: 7 real-account order tools `always_deny` (`trading_order_place|replace
 **Verified timing.** The 14:45Z open-execution run had not yet been created when checked at 14:44Z (`list_forward_schedule_runs` returned empty), so the new mode applies to it. First run to confirm end-to-end is that one; `risk-monitor` at 15:00Z is the second.
 
 **Rollback.** Same POST per schedule with `session_mode: "reuse_session"`, or re-apply `agents/schedules-backup-20261125T224024.json`.
+
+## 2026-11-26 00:53 SGT — Thursday fixes: EXECUTION_TEST round trip and logging gaps
+
+**What happened.** The declared order-path test ran twice on 25 Nov:
+
+1. **Desktop attempt, 10:11 ET (23:11 SGT).** `quote_market_state` and `sim_trade_account_list` returned `MCP authorization is required`; retried once after 30 s, same error. No quote, no account identity, no order attempted. Logged `exectest-20261125-01`, REJECTED (`account_identity`), notes AUTH_FAILED.
+2. **Manual Cloud Agent session, 10:13 ET (23:13 SGT).** Session `sess_00wkmvdx4wcn41a4tfzg` (template v13, `source_type: api`, title "Manual"). BUY 1 US.SPY LIMIT 702.90 (the ask), guard APPROVED, order `3311558` filled 702.075 in 3 s; note "EXECUTION_TEST order-path check (declared test)". Record saved: `logs/runs/2026-11-25/exectest-sess_00wkmvdx4wcn41a4tfzg.json`.
+3. **Scheduled risk-monitor, 10:30 ET (23:30 SGT).** Run `srun_7031858d0bfe1c0039a617d2` saw 1 SPY @ 702.075, computed exit signal `exit_ma200` (close 698.91 < SMA200 730.68), guard APPROVED, SELL LIMIT 698.21, filled 699.31, order `3311719`.
+
+**Round trip P&L.** Realised −2.77 (1 sh, 702.075 → 699.31). Commission ≈1.99 (difference between the total-asset change and the realised figure), so day P&L −4.76; total assets 99,995.245 vs 100,000 prior close. Account flat after; 00:00 and 00:30 SGT runs confirm 0 positions, 0 open orders.
+
+**Fix 1 — missing decision line for the scheduled sell.** The 23:30 run produced no decision line in its final message; the agent wrote its decision to sandbox-local `logs/`, which does not survive the run. `logs/decisions.md` and `logs/decisions.jsonl` now carry reconstructed lines for both orders (marked "reconstructed from run record"), built from the `sim_trade_input_order` calls and `sim_trade_history_order_list` results in the two records: BUY `exectest-20261125-cloud` (order 3311558, fill 702.075) and SELL `run-20261125-02` (order 3311719, fill 699.31). The Desktop line `exectest-20261125-01` was annotated "Desktop attempt; auth failed, no order"; that annotation is recorded here rather than edited silently.
+
+**Fix 2 — day_pnl/commission mismatch.** The 10:30 run fed guard `account.day_pnl` = −4.76 (total_asset vs prior-close net assets, realised −2.77 plus ≈1.99 commission). The next run (11:00 ET / 00:00 SGT) reported −2.77 "from today's two SPY fills". Both describe the same day; the correct figure is −4.755 from `total_asset` vs prior close. Follow-up: compute day P&L in one place (total_asset vs prior-close net assets) and state explicitly whether commission is included.
+
+**Evidence.** `logs/runs/2026-11-25/exectest-sess_00wkmvdx4wcn41a4tfzg.json`, `logs/runs/2026-11-25/risk-monitor-srun_7031858d0bfe1c0039a617d2.json` (order history shows both orders, status 4 = filled). The Desktop attempt's own temp JSONs were deleted; its record is the `logs/decisions.*` entry.
