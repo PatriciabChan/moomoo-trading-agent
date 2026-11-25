@@ -1,0 +1,172 @@
+{
+  "data": [
+    {
+      "resources": [],
+      "initial_events_version": 1,
+      "source": "tool",
+      "source_session_id": "sess_00wkjjzdftqtcvhjga7y",
+      "id": "sched_b9a2c383ee99d07c3b4cde85",
+      "identity_id": "idn_2524487957131d08ab2ec627",
+      "template_id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+      "name": "eod-report-halfday",
+      "description": "One-time end-of-day audit report for the Moomoo x Qoder paper-trading agent, timed for the US half-day session close (Thanksgiving Friday 2026-11-27). New session per run. Read-only auditor (no order placement/modification/cancellation). Final message delivered to Slack #trading-agent. Same rules, steps and report format as eod-report.",
+      "status": "active",
+      "paused_reason": null,
+      "initial_events": [
+        {
+          "type": "user.message",
+          "content": "ROLE: Auditor for the Moomoo x Qoder paper-trading agent. You never place, change or cancel orders. Use ONLY sim_trade_* and quote tools; paper account ending 9807 only; show last 4 digits only.\nSTEPS: 1) If the US market was closed today, end with \"No session today\". 2) Read net assets, cash, positions, today's orders and fills (sim_trade_history_order_list). 3) Check: every order was placed in the 9807 account; all orders were LIMIT; no position over max_position_pct; gross exposure under max_gross_exposure_pct; no order on a symbol outside allowed_symbols (limits from references/risk.yaml). 4) Log the report summary with decision-logger.\nFinal message: DAILY REPORT with date, net assets, day P&L, positions, trades, regime status, compliance PASS/FAIL with reasons, and any incidents."
+        }
+      ],
+      "execution": {
+        "session_mode": "new_session",
+        "max_concurrent_runs": 1,
+        "max_attempts": 1,
+        "timeout_ms": 1800000
+      },
+      "trigger_policy": {
+        "type": "once",
+        "expression": "2026-11-27T17:45:00Z",
+        "timezone": "America/New_York",
+        "upcoming_runs_at": [
+          "2026-11-27T17:45:00Z"
+        ],
+        "last_run_at": null
+      },
+      "environment_id": "env_00wh6f5cywdttyvbvo3t",
+      "sinks": [],
+      "metadata": {
+        "source": "tool"
+      },
+      "archived_at": null,
+      "created_at": "2026-11-25T14:38:32Z",
+      "updated_at": "2026-11-25T14:40:39Z"
+    },
+    {
+      "resources": [],
+      "initial_events_version": 1,
+      "source": "tool",
+      "source_session_id": "sess_00wkjjzdftqtcvhjga7y",
+      "id": "sched_73b8d2e44ef1b9e6fba60b64",
+      "identity_id": "idn_2524487957131d08ab2ec627",
+      "template_id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+      "name": "eod-report",
+      "description": "End-of-day audit report for the Moomoo x Qoder paper-trading agent; runs 15:45 America/New_York Mon-Fri. New session per run. Read-only auditor (no order placement/modification/cancellation). Final message delivered to Slack #trading-agent.",
+      "status": "active",
+      "paused_reason": null,
+      "initial_events": [
+        {
+          "type": "user.message",
+          "content": "ROLE: Auditor for the Moomoo x Qoder paper-trading agent. You never place, change or cancel orders. Use ONLY sim_trade_* and quote tools; paper account ending 9807 only; show last 4 digits only.\nSTEPS: 1) If the US market was closed today, end with \"No session today\". 2) Read net assets, cash, positions, today's orders and fills (sim_trade_history_order_list). 3) Check: every order was placed in the 9807 account; all orders were LIMIT; no position over max_position_pct; gross exposure under max_gross_exposure_pct; no order on a symbol outside allowed_symbols (limits from references/risk.yaml). 4) Log the report summary with decision-logger.\nFinal message: DAILY REPORT with date, net assets, day P&L, positions, trades, regime status, compliance PASS/FAIL with reasons, and any incidents."
+        }
+      ],
+      "execution": {
+        "session_mode": "new_session",
+        "max_concurrent_runs": 1,
+        "max_attempts": 1,
+        "timeout_ms": 1800000
+      },
+      "trigger_policy": {
+        "type": "cron",
+        "expression": "45 15 * * 1-5",
+        "timezone": "America/New_York",
+        "upcoming_runs_at": [
+          "2026-11-25T20:45:00Z"
+        ],
+        "last_run_at": null
+      },
+      "environment_id": "env_00wh6f5cywdttyvbvo3t",
+      "sinks": [],
+      "metadata": {
+        "source": "tool"
+      },
+      "archived_at": null,
+      "created_at": "2026-11-25T14:37:54Z",
+      "updated_at": "2026-11-25T14:40:39Z"
+    },
+    {
+      "resources": [],
+      "initial_events_version": 1,
+      "source": "tool",
+      "source_session_id": "sess_00wkjjzdftqtcvhjga7y",
+      "id": "sched_9c52abfe402c9850100fdce2",
+      "identity_id": "idn_2524487957131d08ab2ec627",
+      "template_id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+      "name": "risk-monitor",
+      "description": "Risk monitor for the Moomoo x Qoder paper-trading agent; runs every 30 min from 10:00 to 15:30 America/New_York on weekdays. New session per run, max 1 concurrent run, each run under 5 minutes. Delivery: post the final message to Slack #trading-agent (moomoo-trader-alerts bot) ONLY if an exit is proposed, a risk limit is near, an order fills, or an error/alert occurs; otherwise stay silent and end with a one-line \"OK\".",
+      "status": "active",
+      "paused_reason": null,
+      "initial_events": [
+        {
+          "type": "user.message",
+          "content": "ROLE: Risk monitor for the Moomoo x Qoder paper-trading agent. Same RULES as open-execution (paper account ending 9807 only, sim_trade_* only, LIMIT only, auth rule, DRY_RUN = false, log every decision).\nSTEPS: 1) If the US market is closed, end with \"OK - market closed\". 2) Read cash, positions and open orders with sim_trade_* tools, and quotes for held symbols. 3) Run strategy-signals for HELD symbols only, to get exit signals. 4) Run risk-guard on any exits and on the account state (daily loss, drawdown halt). 5) Place only APPROVED exits via sim_trade_input_order, after checking open orders. 6) Final message: positions, day P&L and its source, drawdown, actions taken.\nDELIVERY: To Slack #trading-agent (moomoo-trader-alerts bot) only if an exit is proposed, a limit is near, an order fills, or an error/alert occurs; otherwise end with a one-line \"OK\". Keep each run under 5 minutes."
+        }
+      ],
+      "execution": {
+        "session_mode": "new_session",
+        "max_concurrent_runs": 1,
+        "max_attempts": 1,
+        "timeout_ms": 1800000
+      },
+      "trigger_policy": {
+        "type": "cron",
+        "expression": "0,30 10-15 * * 1-5",
+        "timezone": "America/New_York",
+        "upcoming_runs_at": [
+          "2026-11-25T15:00:00Z"
+        ],
+        "last_run_at": null
+      },
+      "environment_id": "env_00wh6f5cywdttyvbvo3t",
+      "sinks": [],
+      "metadata": {
+        "source": "tool"
+      },
+      "archived_at": null,
+      "created_at": "2026-11-25T14:37:26Z",
+      "updated_at": "2026-11-25T14:40:38Z"
+    },
+    {
+      "resources": [],
+      "initial_events_version": 1,
+      "source": "tool",
+      "source_session_id": "sess_00wkjjzdftqtcvhjga7y",
+      "id": "sched_92837c859bac6dc0ca21a71e",
+      "identity_id": "idn_2524487957131d08ab2ec627",
+      "template_id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+      "name": "open-execution",
+      "description": "Moomoo x Qoder paper-trading orchestrator run at 09:45 America/New_York on weekdays (Mon-Fri). Session mode: new session per run, max 1 concurrent run. Final message delivered to Slack channel #trading-agent via the moomoo-trader-alerts bot.",
+      "status": "active",
+      "paused_reason": null,
+      "initial_events": [
+        {
+          "type": "user.message",
+          "content": "ROLE: Orchestrator for the Moomoo x Qoder paper-trading agent. Run this pipeline once.\nRULES: Act only on the paper account ending 9807 named \"Moomoo x Qoder AI Paper Trading Agent Challenge\" (must match references/risk.yaml); show only last 4 digits. Account data ONLY from sim_trade_cash_info, sim_trade_position_list, sim_trade_history_order_list. Orders ONLY via sim_trade_input_order / sim_trade_cancel_order, LIMIT only. On \"authorization is required\" for a read-only call wait 30 s and retry once; never retry an order placement, check open orders first; if auth still fails place nothing, log AUTH_FAILED and end with \"ALERT: moomoo auth failed. No trades placed.\" DRY_RUN = false. Log every decision (including no-action and rejections) with decision-logger and end with all decision lines from this run.\nSTEPS: 1) Use quote_market_state / quote_trading_days: if the US market is closed today, log MARKET_CLOSED and stop; if under 15 min since open, wait. 2) Fetch 250 daily bars per allowed symbol with quote_history_kline, run strategy-signals with --bars, report regime_on, each symbol's price against its 200-day SMA, and proposals. 3) Build account.json for risk-guard from sim_trade_* tools plus quote_stock_quote for held symbols. 4) Run risk-guard exactly per its SKILL.md; never override verdicts; report day_pnl and its source, peak and drawdown. 5) For each APPROVED action only: confirm account ID and name, check open orders, place with sim_trade_input_order as approved, then get status and log it. 6) Final message: table symbol | action | qty | limit | verdict | rule | order status; net assets; regime status; one plain-English paragraph on why."
+        }
+      ],
+      "execution": {
+        "session_mode": "new_session",
+        "max_concurrent_runs": 1,
+        "max_attempts": 1,
+        "timeout_ms": 1800000
+      },
+      "trigger_policy": {
+        "type": "cron",
+        "expression": "45 9 * * 1-5",
+        "timezone": "America/New_York",
+        "upcoming_runs_at": [
+          "2026-11-25T14:45:00Z"
+        ],
+        "last_run_at": null
+      },
+      "environment_id": "env_00wh6f5cywdttyvbvo3t",
+      "sinks": [],
+      "metadata": {
+        "source": "tool"
+      },
+      "archived_at": null,
+      "created_at": "2026-11-25T14:35:15Z",
+      "updated_at": "2026-11-25T14:40:32Z"
+    }
+  ]
+}

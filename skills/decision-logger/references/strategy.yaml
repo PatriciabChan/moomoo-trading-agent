@@ -1,0 +1,44 @@
+frozen_at: 2026-11-24T16:00+08:00
+
+# Single source of truth for the backtest and the live agent.
+# Change a number here and both use it.
+
+universe:
+  core: [SPY, QQQ]
+  tactical: [SPY, QQQ, IWM, XLK, XLF, XLV]
+
+signals:
+  ma_window: 200          # trend filter: close > SMA(ma_window)
+  exit_ma_window: 5       # tactical exit: close > SMA(exit_ma_window)
+  rsi_window: 2
+  rsi_entry: 10
+  rsi_exit: 70
+  atr_window: 14
+  max_hold_days: 5        # tactical time exit, trading days
+
+core:
+  enabled: true
+  weight_per_symbol: 0.15
+  vol_window: 20
+  target_vol: 0.12        # annualised; entry notional scaled by min(1, target/realised)
+
+tactical:
+  # Dropped by the pre-registered acceptance rule: OOS Sharpe 0.52 < 0.70.
+  enabled: false
+  risk_per_trade: 0.005   # equity risked to the stop
+  atr_stop_multiple: 2.0  # stop distance = multiple * ATR(atr_window)
+  max_position_weight: 0.10
+
+portfolio:
+  max_positions: 6
+  max_gross_exposure: 0.60
+  regime_symbol: SPY      # no new buys while this closes below its ma_window SMA
+
+costs:
+  per_side: 0.0005        # commission + slippage, applied to each fill
+
+backtest:
+  start_equity: 100000
+  data_start: 2015-01-01
+  in_sample_end: 2025-11-23
+  oos_start: 2025-11-24

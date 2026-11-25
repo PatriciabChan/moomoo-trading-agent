@@ -1,0 +1,278 @@
+{
+  "type": "template",
+  "user_id": "01a1e41c-6307-718e-8f5c-54af09a7562a",
+  "id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+  "name": "moomoo-trader",
+  "icon": "QoderRobotLine",
+  "description": "",
+  "status": "active",
+  "model": {
+    "context_window": 200000,
+    "id": "auto"
+  },
+  "tools": [
+    {
+      "configs": [
+        {
+          "enabled": true,
+          "name": "Bash"
+        },
+        {
+          "enabled": true,
+          "name": "Read"
+        },
+        {
+          "enabled": true,
+          "name": "Write"
+        },
+        {
+          "enabled": true,
+          "name": "Edit"
+        },
+        {
+          "enabled": true,
+          "name": "Glob"
+        },
+        {
+          "enabled": true,
+          "name": "Grep"
+        },
+        {
+          "enabled": true,
+          "name": "WebFetch"
+        },
+        {
+          "enabled": true,
+          "name": "WebSearch"
+        },
+        {
+          "enabled": true,
+          "name": "ImageSearch"
+        },
+        {
+          "enabled": true,
+          "name": "ImageGen"
+        },
+        {
+          "enabled": true,
+          "name": "VideoGen"
+        },
+        {
+          "enabled": true,
+          "name": "DeliverArtifacts"
+        }
+      ],
+      "default_config": {
+        "enabled": false,
+        "permission_policy": {
+          "type": "always_allow"
+        }
+      },
+      "type": "agent_toolset_20260401"
+    },
+    {
+      "type": "browser_toolset_20260714"
+    },
+    {
+      "configs": [
+        {
+          "name": "sim_trade_account_list",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_cash_info",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_position_list",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_history_order_list",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_max_buy_sell",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_input_order",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_cancel_order",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "sim_trade_modify_order",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_stock_quote",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_history_kline",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_cur_kline",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_market_snapshot",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_market_state",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_trading_days",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_rt_data",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "news_search",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_economic_calendar_hot",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "quote_economic_calendar_search",
+          "permission_policy": {
+            "type": "always_allow"
+          }
+        },
+        {
+          "name": "trading_order_place",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "trading_order_replace",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "trading_order_cancel",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "trading_order_confirm",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "crypto_account_create_order",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "crypto_account_modify_order",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        },
+        {
+          "name": "crypto_account_cancel_order",
+          "permission_policy": {
+            "type": "always_deny"
+          }
+        }
+      ],
+      "mcp_server_name": "moomoo",
+      "permission_policy": {
+        "type": "always_deny"
+      },
+      "type": "mcp_toolset"
+    }
+  ],
+  "mcp_servers": [
+    {
+      "name": "moomoo",
+      "type": "url",
+      "url": "https://mcp.moomoo.com/mcp"
+    }
+  ],
+  "skills": [
+    {
+      "skill_id": "skill_00wkea0h3q1a8pl4vifd",
+      "type": "custom",
+      "version": "1795613754371914"
+    },
+    {
+      "skill_id": "skill_00wkeafqcd8g0u1rpa0c",
+      "type": "custom",
+      "version": "1795613762289968"
+    },
+    {
+      "skill_id": "skill_00wkeanq56y9suspwe3s",
+      "type": "custom",
+      "version": "1795613766439238"
+    }
+  ],
+  "multiagent": null,
+  "managed_tool_config": {
+    "enabled_tools": [
+      "schedule"
+    ]
+  },
+  "environment_id": "env_00wh6f5cywdttyvbvo3t",
+  "vaults": {
+    "vault_00wh6i00g56gwh2uxxzm": {
+      "enabled": true
+    }
+  },
+  "files": {},
+  "github_repositories": {},
+  "environment_byoc": "",
+  "environment_variables": {},
+  "created_at": "2026-11-25T22:08:05+08:00",
+  "updated_at": "2026-11-25T22:08:05+08:00"
+}

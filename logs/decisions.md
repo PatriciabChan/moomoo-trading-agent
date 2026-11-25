@@ -1,0 +1,16 @@
+- 2026-11-25 05:10 ET | test-20261125-live-01 | SELL US.QQQ x25 @ 637.46 | APPROVED | fill 637.52 x25 (MOCK-0001) | acct ****9807
+- 2026-11-25 05:10 ET | test-20261125-live-01 | SELL US.SPY x21 @ 718.06 | APPROVED | fill 717.98 x21 (MOCK-0002) | acct ****9807
+- 2026-11-25 05:10 ET | test-20261125-neg-01 | BUY US.AAPL x10 @ 271.3 | REJECTED (symbol_not_allowed) | acct ****9807
+- 2026-11-25 05:10 ET | test-20261125-neg-01 | SELL US.XLV x10 @ 163.4 | REJECTED (no_short) | acct ****9807
+- 2026-11-25 05:10 ET | test-20261125-neg-01 | BUY US.SPY x20 @ 719.5 | REJECTED (daily_loss_block) | acct ****9807
+- 2026-11-25 05:10 ET | test-20261125-neg-02 | BUY US.SPY x20 @ 719.5 | REJECTED (account_identity) | acct ****9807
+- 2026-11-25 05:20 ET | test-20261125-state-01 | BUY US.SPY x20 @ 719.5 | REJECTED (day_pnl_unavailable) | acct ****9807
+- 2026-11-25 05:20 ET | test-20261125-state-02 | BUY US.SPY x20 @ 719.5 | APPROVED | acct ****9807
+- 2026-11-25 05:20 ET | test-20261125-state-03 | BUY US.SPY x20 @ 719.5 | REJECTED (drawdown_halt) | acct ****9807
+- 2026-11-25 05:25 ET | test-20261125-recon-01 | BUY US.SPY x20 @ 719.5 | APPROVED | acct ****9807 | pnl no_exposure_today
+- 2026-11-25 05:25 ET | test-20261125-recon-02 | BUY US.SPY x20 @ 719.5 | APPROVED | acct ****9807 | pnl positions_reconstruction
+- 2026-11-25 05:25 ET | test-20261125-recon-03 | BUY US.SPY x20 @ 719.5 | APPROVED | acct ****9807 | pnl positions_reconstruction
+- 2026-11-25 05:25 ET | test-20261125-recon-04 | BUY US.SPY x20 @ 719.5 | APPROVED | acct ****9807 | pnl positions_reconstruction
+- 2026-11-25 05:25 ET | test-20261125-recon-05 | BUY US.SPY x20 @ 719.5 | REJECTED (day_pnl_unavailable) | acct ****9807 | pnl positions_reconstruction
+- 2026-11-25 08:19 ET | live-20261125-recon-01 | BUY US.SPY x20 @ 719.5 | REJECTED (time_window) | acct ****9807 | pnl no_exposure_today
+- 2026-11-25 08:48 ET | run-20261125-exec-01 | NO ORDERS | HALTED (moomoo_authorization_required) | account identity could not be verified: sim_trade_account_list failed twice; 0 APPROVED actions in this run | acct ****9807 expected

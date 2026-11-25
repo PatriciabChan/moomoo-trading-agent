@@ -1,0 +1,73 @@
+{
+  "type": "template",
+  "user_id": "01a1e41c-6307-718e-8f5c-54af09a7562a",
+  "id": "tmpl_d8ee7dc4f3a5370b1cb55de2",
+  "name": "moomoo-trader",
+  "icon": "QoderRobotLine",
+  "description": "",
+  "status": "active",
+  "model": {
+    "context_window": 200000,
+    "id": "auto"
+  },
+  "tools": [
+    {
+      "default_config": {
+        "permission_policy": {
+          "type": "always_allow"
+        }
+      },
+      "enabled_tools": [
+        "Bash",
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep",
+        "WebFetch",
+        "WebSearch",
+        "ImageSearch",
+        "ImageGen",
+        "VideoGen",
+        "DeliverArtifacts"
+      ],
+      "type": "agent_toolset_20260401"
+    },
+    {
+      "type": "browser_toolset_20260714"
+    }
+  ],
+  "mcp_servers": [],
+  "skills": [
+    {
+      "skill_id": "skill_00wkeanq56y9suspwe3s",
+      "type": "custom"
+    },
+    {
+      "skill_id": "skill_00wkeafqcd8g0u1rpa0c",
+      "type": "custom"
+    },
+    {
+      "skill_id": "skill_00wkea0h3q1a8pl4vifd",
+      "type": "custom"
+    }
+  ],
+  "multiagent": null,
+  "managed_tool_config": {
+    "enabled_tools": [
+      "schedule"
+    ]
+  },
+  "environment_id": "env_00wh6f5cywdttyvbvo3t",
+  "vaults": {
+    "vault_00wh6i00g56gwh2uxxzm": {
+      "enabled": true
+    }
+  },
+  "files": {},
+  "github_repositories": {},
+  "environment_byoc": "",
+  "environment_variables": {},
+  "created_at": "2026-11-25T21:58:05+08:00",
+  "updated_at": "2026-11-25T21:58:05+08:00"
+}

@@ -1,0 +1,15 @@
+competition_account_id: "5829807"
+competition_account_name: "Moomoo x Qoder AI Paper Trading Agent Challenge"
+max_positions: 6
+max_position_pct: 0.15        # core positions; tactical capped at 0.10 in strategy.yaml
+max_gross_exposure_pct: 0.60
+risk_per_trade_pct: 0.005
+max_daily_loss_pct: 0.015     # stop all new orders for the day
+max_drawdown_pct: 0.05        # from competition-account peak: flatten and halt
+allowed_symbols: [US.SPY, US.QQQ, US.IWM, US.XLK, US.XLF, US.XLV]
+order_type: LIMIT             # limit at last price +/- 0.10%, never market orders
+no_trade_first_minutes: 15
+no_trade_last_minutes: 10
+max_orders_per_run: 6
+allow_short: false
+allow_options: false
