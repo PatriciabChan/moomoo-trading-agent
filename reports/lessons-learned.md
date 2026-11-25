@@ -1,0 +1,113 @@
+# Lessons learned: Moomoo x Qoder AI Trading Agent
+
+Period covered: 24–25 Nov 2026 (build and first live session). Evidence paths are relative to the repo root.
+Completed and path-checked 25 Nov 2026, 22:57 SGT.
+
+## Summary
+The agent completed its first fully automated session on 25 Nov 22:45 SGT: a scheduled Cloud Agent run in a new session, using only approved tools, confirmed the competition account, ran signals and the risk guard, and correctly placed no orders because the regime filter was off (SPY −4.65% below its 200-day average). Getting there surfaced 11 issues. Most were found by verifying before acting, and every fix is logged.
+
+## 1. Strategy and risk design
+
+### 1.1 The backtest did not model the live risk halts
+- What: risk.yaml had a 1.5% daily-loss block and a 5% drawdown halt, but the backtest simulated neither. The tactical-inclusive run hit a 6.48% drawdown from 2020-02-19 (equity US$107,885.33) to 2020-03-09 (US$100,890.33), which would have tripped the halt.
+- Found by: Qoder's review of the backtest against risk.yaml.
+- Fix: added both rules to the engine without changing thresholds; drawdown halt tested in "permanent" and "20-day reset" modes; added a competition-horizon analysis (rolling 10-day windows).
+- Evidence: backtest/backtest.py, reports/backtest_report.md, reports/trades_tested_core_tactical.csv
+- Result: 0.0% of the 2,983 rolling 10-day windows trigger either rule. Worst 10-day drawdown −3.2% (2020-02-19 to 2020-03-03); whole-period max drawdown on the core-only config −4.0% vs the −5% halt. Adding the guard changes nothing there: 58 trades, CAGR 2.1% and Sharpe 0.75 in all three modes. The halt only has teeth on the core+tactical config, whose −6.5% exceeds the −5% limit.
+- Lesson: a backtest must include the same risk rules the live agent enforces, or its numbers overstate safety.
+
+### 1.2 Tactical sleeve disabled; strategy runs core-only
+- What: the tactical sleeve failed the pre-registered out-of-sample Sharpe gate — 0.52 against > 0.70 required — and was the only failed acceptance check (max drawdown −6.5% < 15%, robustness-grid minimum Sharpe 0.53 ≥ 0.30, 363 tactical trades ≥ 100 all passed).
+- Fix: tactical_enabled false in strategy.yaml with the reason recorded inline; exits still emitted so positions can always be closed.
+- Evidence: config/strategy.yaml, reports/backtest_report.md
+- Lesson: drop a component when out-of-sample evidence is weak, and record why. Nothing was re-tuned on the out-of-sample data afterwards.
+
+### 1.3 The regime filter kept the agent in cash (worked as designed)
+- What: on 25 Nov, SPY was −4.65%, QQQ −10.76%, IWM −6.29% and XLK −13.02% below their 200-day averages. The agent proposed no trades and placed none.
+- Evidence: logs/runs/2026-11-25/open-execution-srun_c730fcb553eb6f5f98a98b75.json
+- Lesson: in a falling market, standing aside is a valid, risk-controlled result.
+
+## 2. Data and state
+
+### 2.1 The moomoo paper account has no day-P&L field and no NAV history
+- What: sim_trade_cash_info returns no day P&L and there is no NAV-history API, so the fail-closed guard would reject every trade.
+- Found by: a live read-only test.
+- Fix: day P&L reconstructed from positions, quotes and today's deals (held × (last − prev close) + bought today × (last − fill) + realised P&L from today's sells). If no exposure and no deals, P&L = 0. Any missing input still fails closed.
+- Evidence: skills/risk-guard/scripts/guard.py (reconstruct_day_pnl); cases in logs/test/decisions.md and logs/test/decisions.jsonl — test-20261125-recon-01 (approved, pnl no_exposure_today), test-20261125-recon-02…04 (approved, pnl positions_reconstruction), test-20261125-recon-05 and test-20261125-state-01 (rejected, day_pnl_unavailable). The live read-only case live-20261125-recon-01 stays in logs/decisions.md.
+- Lesson: don't assume a broker field exists; derive it from data you can verify.
+
+### 2.2 Scheduled runs keep no state between runs
+- What: each scheduled run is a new session; files written inside it (decision log, peak equity) do not survive.
+- Fix: (a) drawdown peak floored at the US$100,000 starting balance (documented limitation); (b) every run ends with a final message containing all its decision lines; (c) scripts/pull_runs.py pulls run records, tool calls and decision lines from the Qoder API into logs/runs/ after each session.
+- Evidence: scripts/pull_runs.py, logs/runs/, logs/decisions.md
+- Lesson: in stateless cloud runs, make each run's output complete and collect it afterwards.
+
+## 3. Authentication and security
+
+### 3.1 The Desktop moomoo connector kept losing authorisation
+- What: Desktop calls failed with "MCP authorization is required" several times on 25 Nov, sometimes mid-run.
+- Fix: scheduled runs use the Cloud Vault (OAuth with automatic token renewal); Desktop is used for code only. Every agent has a rule: retry a read-only call once after 30 s, never retry an order, and on repeated failure place nothing and log AUTH_FAILED.
+- Lesson: keep the trading path on the most reliable sign-in, and make auth failure a safe, logged outcome.
+
+### 3.2 A Qoder PAT was used inside a trading skill
+- What: strategy-signals sent the Qoder PAT to Qoder's MCP gateway (mcp.qoder.com) to fetch bars when running headless. It was never sent to a moomoo domain, but a skill should hold no credentials.
+- Found by: a secrets scan of the skill zips before upload.
+- Fix: the network and PAT code were removed; the agent fetches bars with its moomoo tools and passes them in as JSON. Re-scan: zero hits.
+- Lesson: skills should compute, not authenticate; credentials stay with the platform.
+
+### 3.3 Three layers of protection against real-account trades
+- The OAuth consent covers the real SG margin account, so real trading tools exist on the server.
+- Layer 1: the template's moomoo toolset is deny-by-default with 18 allowed tools (8 sim_trade, 7 quote, 3 research). The 7 real-account and crypto order tools are explicitly denied. Tools added later are blocked automatically.
+- Layer 2: the moomoo trading password was never entered anywhere.
+- Layer 3: the risk guard rejects any order whose account ID and name don't match the competition account (****9807).
+- Evidence: agents/template-after-20261125T2208SGT.json, logs/incidents.md
+- Lesson: enforce limits in platform permissions, not only in prompts.
+
+## 4. Platform configuration
+
+### 4.1 Cloud sessions had no moomoo tools
+- What: the vault was attached to the template, but the template declared no MCP server (mcp_servers: []) and no mcp_toolset, so the OAuth credential authenticated nothing.
+- Found by: asking a new session to list its moomoo tools, then reading the template config through the qca connector.
+- Fix: added the moomoo server (https://mcp.moomoo.com/mcp, the same URL as the vault credential) and the toolset, and pinned skill versions. Backup, apply, read-back diff, logged.
+- Evidence: agents/template-backup-20261125T220425.json, agents/template-after-20261125T2205SGT.json, logs/incidents.md
+- Lesson: authentication (vault), tool declaration (server) and exposure (toolset) are three separate settings.
+
+### 4.2 Schedules were set to reuse old sessions
+- What: schedules used reuse_session, so runs would attach to sessions created before the fix, which had no moomoo tools.
+- Found by: Qoder's review of the schedule config, minutes before the first run.
+- Fix: all four switched to new_session (open-execution first and confirmed), with max_attempts 1 so a failed run never retries an order.
+- Evidence: agents/schedules-backup-20261125T224024.json, agents/schedules-after-20261125T2241SGT.json, agents/SCHEDULES.md
+- Proof: the 22:45 SGT run started a new session with the updated template and made 13 moomoo calls, all allowed, with zero errors.
+
+## 5. Process and audit trail
+
+### 5.1 Test records kept separate from live records
+- What: after the first session the live logs still contained 14 LOCAL TEST lines (run IDs starting test-).
+- Fix: on 25 Nov the lines were moved, append-only and in original order, to logs/test/decisions.md and logs/test/decisions.jsonl (14 lines each). logs/decisions.md now holds only real runs — live-20261125-recon-01, run-20261125-exec-01, run-20261125-01 — and logs/decisions.jsonl holds live-20261125-recon-01.
+- Caveat: logs/decisions.jsonl never received the Executor or scheduled-run lines, because those runs' sandbox files do not persist. Their lines exist in the run record and in logs/decisions.md, appended by pull_runs.py.
+- Evidence: logs/decisions.md, logs/decisions.jsonl, logs/test/decisions.md, logs/test/decisions.jsonl
+- Lesson: separate test from live records from the start; treat the jsonl as best-effort in stateless runs.
+
+### 5.2 The log-collection script picked up example lines
+- What: pull_runs.py's first version also captured sample decision lines from skill documentation that the agent read during the run.
+- Fix: extract only from the run's own messages and final output; verified that a second run of the script skips already-saved runs.
+- Evidence: scripts/pull_runs.py, logs/runs/2026-11-25/open-execution-srun_c730fcb553eb6f5f98a98b75.json
+- Lesson: check the collector's output against the source before trusting it.
+
+### 5.3 Snapshot filenames mislabelled the time zone
+- What: some snapshot names used the UTC clock but were labelled SGT.
+- Fix: renamed, and the change was recorded in incidents.md.
+- Evidence: agents/template-backup-20261125T220425.json, logs/incidents.md
+- Lesson: audit-trail files are never edited silently; corrections are logged.
+
+## What worked
+- Fail-closed by default: missing data, a failed sign-in or an account mismatch means no trade, logged.
+- Verify before acting: quote checks before account checks, read-only tests before trading, and inspecting config before changing it.
+- Every change followed backup → apply → read-back diff → log.
+- Separate jobs: signals propose, the guard approves, the executor only places approved orders, the auditor checks afterwards.
+
+## Open items
+- Option A (stay in cash) or B (declared cash-equivalent sleeve): decision on 26 Nov.
+- Slack delivery for scheduled runs.
+- Dashboard built on logs/runs/.
+- Persistent peak tracking for the drawdown halt.
