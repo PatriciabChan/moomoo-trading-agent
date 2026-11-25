@@ -205,6 +205,8 @@ Local checks:
 | Research decisions (accepted or declined) | `docs/decisions/` |
 | Config snapshots | `agents/template-*.json`, `agents/schedules-*.json`, `agents/SCHEDULES.md`, `agents/VERSIONS.md` |
 
+Raw run records (`logs/runs/*.full.json`) contain the unmasked paper-trading account ID as returned by moomoo; all derived logs, reports and the dashboard show only the last 4 digits.
+
 The first two scheduled runs are archived as
 `open-execution-srun_c730fcb553eb6f5f98a98b75.json` and
 `risk-monitor-srun_22bdc8d0b5aa8f02e6738293.json`: 13 and 5 MCP calls, all permitted,
