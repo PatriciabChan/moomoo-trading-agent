@@ -18,6 +18,11 @@ depends on the 27 Nov session or on a change scheduled for 26–27 Nov; **missin
 | Exact agent/skill versions used for the final submission | `agents/VERSIONS.md` records the three 26 Nov version ids and zip SHA-256. The template snapshot still pins the superseded 25 Nov ids, so the pin update is still owed | pending Friday |
 | Optional: short screen recording of the dashboard | not recorded | missing |
 
+Two post-freeze variants were pre-registered, tested and rejected:
+
+- Risk-off T-bill sleeve (26 Nov): +0.13% over the whole period, out-of-sample year unchanged — `docs/decisions/2026-11-26-riskoff-variant.md`.
+- Per-ETF trend (26 Nov): out-of-sample Sharpe 0.54 vs > 0.70 required, and the 5% halt in 3.02% of rolling 10-day windows vs < 1% — `docs/decisions/2026-11-26-per-etf-trend-result.md`.
+
 ## Still to do before 30 Nov 23:59 SGT
 
 - **Thu 26 Nov, after 05:00 SGT** — pin the three 26 Nov skill versions in the template

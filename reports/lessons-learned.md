@@ -1,7 +1,7 @@
 # Lessons learned: Moomoo x Qoder AI Trading Agent
 
 Period covered: 24–26 Nov 2026 (build, first live session and first post-freeze research). Evidence paths are relative to the repo root.
-First completed and path-checked 25 Nov 2026, 22:57 SGT; §1.4 added 26 Nov 2026.
+First completed and path-checked 25 Nov 2026, 22:57 SGT; §1.4 added 26 Nov 2026; §1.5 added 26 Nov 2026.
 
 ## Summary
 The agent completed its first fully automated session on 25 Nov 22:45 SGT: a scheduled Cloud Agent run in a new session, using only approved tools, confirmed the competition account, ran signals and the risk guard, and correctly placed no orders because the regime filter was off (SPY −4.65% below its 200-day average). Getting there surfaced 11 issues. Most were found by verifying before acting, and every fix is logged.
@@ -33,6 +33,13 @@ The agent completed its first fully automated session on 25 Nov 22:45 SGT: a sch
 - Decision: not adopted; the frozen core-only strategy is unchanged. The order path was already verified by the 25 Nov execution test and its rule-based exit. Revisit only after the competition, with a forward-looking rate assumption rather than this history.
 - Evidence: docs/decisions/2026-11-26-riskoff-variant.md, reports/variant_riskoff.md, backtest/variant_riskoff.py
 - Lesson: the sleeve's value depends on yields during the strategy's defensive periods, not on average yields. Check that overlap before adding a defensive asset.
+
+### 1.5 Two post-freeze variants were tested; both were rejected
+- Risk-off T-bill sleeve (26 Nov): +0.13% over the whole period, out-of-sample year identical, US$180 net over 59 rotations — not adopted (§1.4).
+- Per-ETF trend (26 Nov): the six allowed symbols held on their own SMA200 with a 60% gross cap and no regime gate failed 2 of 5 pre-registered marks — out-of-sample Sharpe 0.54 vs > 0.70, and the 5% halt fired in 3.02% of rolling 10-day windows vs < 1% — so the rule rejected it; whole-period max drawdown −13.0% vs −4.0% frozen.
+- Process: both variants were pre-registered before any test; the per-ETF engine first reproduced the frozen core-only backtest bit for bit (max equity difference 0, identical fills), then applied the rules mechanically. No parameter was changed after seeing results.
+- Evidence: docs/decisions/2026-11-26-riskoff-variant.md, docs/decisions/2026-11-26-per-etf-trend-prereg.md, docs/decisions/2026-11-26-per-etf-trend-result.md, reports/variant_per_etf_trend.md, backtest/variant_per_etf_trend.py
+- Lesson: widening the universe lifts gross exposure and drawdowns (37.4% and −13.0% vs 16.6% and −4.0%) without lifting out-of-sample Sharpe; the frozen core-only stays.
 
 ## 2. Data and state
 

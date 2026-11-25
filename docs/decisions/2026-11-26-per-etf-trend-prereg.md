@@ -28,3 +28,12 @@ Pre-registered, untested. Written before any backtest of this variant.
 - All pass → adopt as strategy v2: version bump, release through the normal path (re-zip, upload, pin, dry run), CHANGELOG entry, deck and lessons-learned updated.
 - Any fail → reject; keep frozen core-only; record as the second tested-and-rejected variant.
 - No parameter changes after seeing results. Any re-test would need a new pre-registration.
+
+## Addendum — clarifications (recorded after the test)
+
+Two rules were clarified before the variant was run:
+
+1. **Gross cap.** When one session's eligible entries exceed the 60% cap, scale that day's entries pro rata to the remaining headroom; if close-marked gross later drifts above 60%, trim existing positions at the next open back to the cap (no other rebalancing).
+2. **Trade count.** "At least 100 trades" counts closed round-trips (a SELL fill); partial gross trims are excluded from that count but are included in costs and P&L.
+
+Both clarifications were answered at ~02:51 SGT, before the variant was run, but were committed together with the results in 23e5c67 rather than separately beforehand.

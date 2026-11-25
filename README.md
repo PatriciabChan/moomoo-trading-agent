@@ -58,6 +58,11 @@ Single source of truth: `config/strategy.yaml`, shared by the live agent and the
   while it is below SMA200 added +0.13% over the whole period (US$128,022 vs US$127,850)
   and left the out-of-sample year identical, so core-only stays frozen — see
   `docs/decisions/2026-11-26-riskoff-variant.md`.
+- **Per-ETF trend (tested, not adopted).** Holding any of the six allowed symbols while
+  its own close is above SMA200, with a 60% gross cap and no regime gate, failed the
+  pre-registered gate — out-of-sample Sharpe 0.54 vs > 0.70 and the 5% halt in 3.02% of
+  rolling 10-day windows vs < 1% — and ran a −13.0% whole-period drawdown against −4.0%
+  frozen; core-only stays — see `docs/decisions/2026-11-26-per-etf-trend-result.md`.
 
 Backtest 2015-01-01 → 2026-11-24, fills at next open, 0.05% per side
 (`reports/backtest_report.md`):
