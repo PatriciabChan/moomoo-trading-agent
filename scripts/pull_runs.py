@@ -14,7 +14,8 @@ After saving, every archived record (run or manual session) is scanned once
 more: each sim_trade_input_order / cancel / modify call whose order is not
 already recorded in the run's final message or in logs/decisions.{md,jsonl}
 becomes a reconstructed decision line, and risk-monitor runs with no order
-actions get a MONITOR_OK heartbeat. Append-only; re-running changes nothing.
+actions get a MONITOR_OK heartbeat carrying the held-position count and any
+day P&L the run reported. Append-only; re-running changes nothing.
 
 Usage:
     python scripts/pull_runs.py                 # all four schedules
@@ -29,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -62,6 +64,7 @@ MD_ORDER_RE = re.compile(r"\border (\d{4,})\b")
 MD_ACTION_RE = re.compile(r"\b(BUY|SELL|CANCEL|MODIFY)\b")
 HEARTBEAT = "MONITOR_OK"
 ACCOUNT_LAST4 = "****9807"
+DAY_PNL_RE = re.compile(r"Day P&L\**:?\s*\**\s*([−\-])?\$?([\d,]+(?:\.\d+)?)")
 
 
 def load_pat():
@@ -338,6 +341,54 @@ def record_when(record, fills_used=None, triggered=None):
     return triggered or datetime.now(SGT).astimezone(timezone.utc)
 
 
+def reported_day_pnl(text):
+    """Day P&L the run stated in its final message, or None."""
+    match = DAY_PNL_RE.search(text or "")
+    if not match:
+        return None
+    value = float(match.group(2).replace(",", ""))
+    return -value if match.group(1) else value
+
+
+def reported_positions(record):
+    """Held-position count from the last position list. Rows with qty 0 are residue.
+
+    Returns {"count": n, "exact": bool} or None when no position list is present.
+    Excerpts are capped at 400 characters, so a truncated payload can only give a
+    lower bound - except when the last cash info shows long_mv 0: a held position
+    always has a positive market value, so that pins the count at 0.
+    """
+    calls = record.get("mcp_tool_calls") or []
+    for call in reversed(calls):
+        if call.get("name") != "sim_trade_position_list":
+            continue
+        excerpt = call.get("result_excerpt") or ""
+        try:
+            payload = json.loads(excerpt)
+        except ValueError:
+            payload = None
+        if payload is not None:
+            rows = (payload.get("data") or {}).get("positions") or []
+            held = sum(1 for row in rows if float(row.get("qty") or 0) > 0)
+            return {"count": held, "exact": True}
+        qtys = [float(q) for q in re.findall(r'"qty":"(-?\d+(?:\.\d+)?)"', excerpt)]
+        count = sum(1 for q in qtys if q > 0)
+        if count == 0 and last_long_mv(calls) == 0:
+            return {"count": 0, "exact": True}
+        return {"count": count, "exact": False}
+    return None
+
+
+def last_long_mv(calls):
+    for call in reversed(calls):
+        if call.get("name") != "sim_trade_cash_info":
+            continue
+        match = re.search(r'"long_mv":"([0-9.]+)"', call.get("result_excerpt") or "")
+        if match:
+            return float(match.group(1))
+    return None
+
+
 def reconstruct_record(path, orders_seen, heartbeats_seen):
     record = json.loads(path.read_text(encoding="utf-8"))
     name = record_schedule_name(record, path.stem)
@@ -414,19 +465,35 @@ def reconstruct_record(path, orders_seen, heartbeats_seen):
         entries.append((decision_key(line), line, entry))
         orders_seen.add((order_id, action))
 
-    if name == "risk-monitor" and not order_calls and run_id not in heartbeats_seen:
+    if name == "risk-monitor" and not order_calls:
+        if run_id in heartbeats_seen:
+            print(f"match  {run_id}: MONITOR_OK heartbeat already recorded")
+            return entries
         if record.get("status") not in (None, "completed"):
             print(f"skip   {run_id}: risk-monitor did not complete ({record.get('status')})")
             return entries
         if not any(str(c.get("name", "")).startswith("sim_trade") for c in calls):
             print(f"skip   {run_id}: no sim_trade calls, run never reached the account")
             return entries
+        held = reported_positions(record)
+        if held is None:
+            positions_txt, positions_count, positions_exact = "positions: unknown", None, None
+        elif held["exact"]:
+            positions_txt = f"positions: {held['count']} held"
+            positions_count, positions_exact = held["count"], True
+        elif held["count"]:
+            positions_txt = f"positions: at least {held['count']} held (list truncated)"
+            positions_count, positions_exact = held["count"], False
+        else:
+            positions_txt = "positions: none visible in truncated list"
+            positions_count, positions_exact = 0, False
+        day_pnl = reported_day_pnl(final)
+        pnl_txt = f"day P&L {day_pnl:+.2f}" if day_pnl is not None else "day P&L not reported"
         when = record_when(record)
         stamp = when.astimezone(ET).strftime("%Y-%m-%d %H:%M")
         line = (
-            f"- {stamp} ET | {run_id} | {HEARTBEAT} | no action | flat: no positions,"
-            f" no orders; no exit signals | reconstructed from run record"
-            f" | acct {ACCOUNT_LAST4}"
+            f"- {stamp} ET | {run_id} | {HEARTBEAT} | no action | {positions_txt}; {pnl_txt}"
+            f" | reconstructed from run record | acct {ACCOUNT_LAST4}"
         )
         entry = {
             "agent_name": "moomoo-trading-agent",
@@ -441,6 +508,9 @@ def reconstruct_record(path, orders_seen, heartbeats_seen):
             "order_id": None,
             "fill_price": None,
             "fill_qty": None,
+            "positions_count": positions_count,
+            "positions_count_exact": positions_exact,
+            "day_pnl": day_pnl,
             "reconstruction_source": source,
             "notes": "MONITOR_OK: risk-monitor run placed no orders; reconstructed from run record.",
         }
@@ -564,6 +634,47 @@ def process_run(pat, run, schedule_name):
     return out, decisions, record["totals"]
 
 
+def duplicate_proof():
+    """Count repeated (order_id, action) pairs and heartbeat run ids in both logs."""
+    md_orders, md_runs = Counter(), Counter()
+    if DECISIONS.exists():
+        for line in DECISIONS.read_text(encoding="utf-8").splitlines():
+            action = MD_ACTION_RE.search(line)
+            for match in MD_ORDER_RE.finditer(line):
+                if action:
+                    md_orders[(match.group(1), action.group(1))] += 1
+            if f"| {HEARTBEAT} |" in line:
+                fields = line.split("|")
+                if len(fields) > 2:
+                    md_runs[fields[1].strip()] += 1
+    jsonl_orders, jsonl_runs = Counter(), Counter()
+    if DECISIONS_JSONL.exists():
+        for line in DECISIONS_JSONL.read_text(encoding="utf-8").splitlines():
+            item = parse_jsonl(line)
+            if not item:
+                continue
+            side = (item.get("proposed_action") or {}).get("side") or item.get("action")
+            if item.get("order_id"):
+                jsonl_orders[(str(item["order_id"]), side)] += 1
+            if item.get("risk_verdict") == "NO_ACTION":
+                jsonl_runs[item.get("run_id")] += 1
+    dupes = {
+        "decisions.md (order_id, action)": [k for k, n in md_orders.items() if n > 1],
+        "decisions.md heartbeat run ids": [k for k, n in md_runs.items() if n > 1],
+        "decisions.jsonl (order_id, side)": [k for k, n in jsonl_orders.items() if n > 1],
+        "decisions.jsonl heartbeat run ids": [k for k, n in jsonl_runs.items() if n > 1],
+    }
+    print(
+        f"uniqueness: {len(md_orders)} md order keys, {len(md_runs)} md heartbeats, "
+        f"{len(jsonl_orders)} jsonl order keys, {len(jsonl_runs)} jsonl heartbeats"
+    )
+    for scope, found in dupes.items():
+        if found:
+            print(f"duplicates in {scope}: {found}")
+    if not any(dupes.values()):
+        print("duplicates: none")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", help="only fetch this run id")
@@ -585,6 +696,7 @@ def main():
 
     pending_decisions = []
     saved_count = 0
+    saved_by_schedule = Counter()
     for schedule_name, run in runs:
         run_id = run.get("id")
         if args.run_id and run_id != args.run_id:
@@ -595,6 +707,7 @@ def main():
             continue
         out, decisions, totals = process_run(pat, run, schedule_name)
         saved_count += 1
+        saved_by_schedule[schedule_name] += 1
         print(
             f"saved  {schedule_name} {run_id} status={run.get('status')} "
             f"mcp_calls={totals['mcp_calls']} mcp_errors={totals['mcp_errors']} "
@@ -603,23 +716,33 @@ def main():
         for line in decisions:
             pending_decisions.append((decision_key(line), line))
 
-    print(f"saved {saved_count} new run(s)")
+    summary = ", ".join(f"{k} {v}" for k, v in sorted(saved_by_schedule.items()))
+    print(f"pulled: {saved_count} new run(s)" + (f" ({summary})" if summary else ""))
 
     print("reconstruction over saved records:")
     reconstructed = reconstruct_saved([line for _, line in pending_decisions])
     entries = [(key, line, None) for key, line in pending_decisions] + reconstructed
     entries.sort(key=lambda item: item[0])
 
-    if not entries:
-        print("no new decision lines")
-        return
+    counts = Counter()
+    for _, _, entry in entries:
+        if entry is None:
+            counts["final-message decision line"] += 1
+        elif entry.get("risk_verdict") == "NO_ACTION":
+            counts["MONITOR_OK heartbeat"] += 1
+        else:
+            counts[f"order {entry['proposed_action']['side']}"] += 1
+    if counts:
+        print("to add: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    else:
+        print("to add: nothing (every record is already in the logs)")
 
-    added = append_md([line for _, line, _ in entries])
-    print(f"decisions: {added} line(s) appended to {DECISIONS.relative_to(ROOT)}")
+    added_md = append_md([line for _, line, _ in entries])
+    print(f"decisions: {added_md} line(s) appended to {DECISIONS.relative_to(ROOT)}")
+    added_jsonl = append_jsonl([entry for _, _, entry in entries if entry])
+    print(f"decisions: {added_jsonl} line(s) appended to {DECISIONS_JSONL.relative_to(ROOT)}")
 
-    jsonl_entries = [entry for _, _, entry in entries if entry]
-    added = append_jsonl(jsonl_entries)
-    print(f"decisions: {added} line(s) appended to {DECISIONS_JSONL.relative_to(ROOT)}")
+    duplicate_proof()
 
 
 if __name__ == "__main__":
