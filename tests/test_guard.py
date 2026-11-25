@@ -142,6 +142,45 @@ class GuardDayPnlTest(unittest.TestCase):
         self.assertAlmostEqual(detail["bought_today"][0]["pnl"], -2.075, places=4)
         self.assertAlmostEqual(detail["total"], -4.075, places=4)
 
+    def test_replay_25_nov_round_trip_flat_account(self):
+        """25 Nov: buy 702.075, sell 699.31, position gone; no commission, no session close."""
+        acc = account(net=99995.245, **{
+            "positions": [],
+            "deals_today": [
+                {"symbol": "US.SPY", "side": "BUY", "qty": 1, "price": 702.075,
+                 "create_time": "1795619580000000"},
+                {"symbol": "US.SPY", "side": "SELL", "qty": 1, "price": 699.31,
+                 "cost_basis": 702.075, "create_time": "1795620639000000"},
+            ],
+        })
+        res = self.evaluate([buy(price=700.0)], acc)
+
+        detail = res["run"]["day_pnl_detail"]
+        self.assertAlmostEqual(detail["gross"], -2.765, places=4)
+        self.assertAlmostEqual(detail["total"], -2.765, places=4)
+        self.assertEqual(len(detail["commissions"]["missing"]), 2)
+        self.assertAlmostEqual(res["inputs"]["day_pnl"], -2.765, delta=0.006)
+        self.assertEqual(res["run"]["day_pnl_basis"], "today_marks_only")
+        self.assertIsNone(res["run"]["day_pnl_crosscheck"])
+        self.assertEqual(res["actions"][0]["verdict"], "APPROVED")
+
+    def test_sell_without_cost_basis_rejects_buys_only(self):
+        acc = account(net=100000.0, **{
+            "positions": {"US.SPY": {"qty": 1, "market_value": 699.31}},
+            "quotes": {"US.SPY": {"last_price": 699.31, "prev_close": 700.0}},
+            "deals_today": [{"symbol": "US.SPY", "side": "SELL", "qty": 1,
+                             "price": 699.31}],
+        })
+        acc["positions"] = {"US.SPY": {"qty": 1, "market_value": 699.31}}
+        res = self.evaluate([buy(price=700.0), sell(qty=1, price=699.31)], acc)
+
+        buy_v, sell_v = res["actions"]
+        self.assertEqual(buy_v["rule"], "day_pnl_unavailable")
+        self.assertIn("cost_basis on today's SELL deal for US.SPY", buy_v["detail"])
+        self.assertEqual(sell_v["verdict"], "APPROVED")
+        self.assertIn("reducing exit allowed while day P&L is unavailable",
+                      sell_v["detail"])
+
     def test_supplied_day_pnl_is_not_trusted(self):
         acc = account(**self.round_trip(commission=False))
         acc["day_pnl"] = 0.0

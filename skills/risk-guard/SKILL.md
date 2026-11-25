@@ -41,6 +41,13 @@ rejected while reducing exits stay allowed.
    pending halt-flattening exit; without it the guard assumes the next weekday and says
    the date was not checked against holidays.
 
+   **What counts as an open order.** An `open_orders` entry is a
+   `sim_trade_history_order_list` row with `cum_qty < qty` and a non-terminal status,
+   carrying `symbol`, `side`, `qty` and `limit_price`. Status 4 (filled) is the only
+   terminal value in this account's saved records, and both live orders (3311558,
+   3311719) ended there; treat an unrecognised status as still working, so the
+   duplicate check fails closed rather than letting a second order through.
+
    `day_pnl` is **not an input**: the guard computes it itself, so every run uses the
    same formula. `peak_equity` does not have to be supplied either:
 
@@ -127,11 +134,23 @@ day_pnl = held_since_yesterday × (last_price − prev_close)
   per-deal `commission` when you have one; a session-close cross-check also catches
   the gap, because the total-asset move includes it.
 - **Where the raw inputs come from.** `sim_trade_cash_info` → `moomoo.cash_info`;
-  `sim_trade_position_list` → `moomoo.positions` (keep `avg_cost` for cost basis);
-  `quote_stock_quote` → `moomoo.quotes` `last_price` + `prev_close`; today's filled
-  orders from `sim_trade_history_order_list` (status 4 = filled, `avg_fill_price`,
-  `cum_qty`, `create_time`) → `moomoo.deals_today`, with each SELL's `cost_basis`
-  taken from the position's `avg_cost`.
+  `sim_trade_position_list` → `moomoo.positions` (keep `cost_price`; a zero-qty
+  residue row is allowed and carries no usable cost); `quote_stock_quote` →
+  `moomoo.quotes` `last_price` + `prev_close`; today's deals from
+  `sim_trade_history_order_list` → `moomoo.deals_today`: every row with `cum_qty > 0`
+  whose `create_time` (epoch microseconds, converted to America/New_York) falls on
+  today's US trading date, **any status** - a filled order is `status 4`, a partial
+  fill still has `cum_qty < qty`; there is no status filter and no hard-coded 4.
+  Fields: `symbol`, `side`, `qty` = `cum_qty`, `price` = `avg_fill_price`,
+  `create_time`.
+- **A SELL's `cost_basis`, in order.** (1) Today's buy-weighted `avg_fill_price` for
+  the same symbol and matched quantity, when the symbol was bought today; (2) else the
+  position's `cost_price`, when above 0 - this includes a zero-qty residue row if it
+  still carries a cost; (3) else omit `cost_basis`, and the guard fails closed:
+  `day_pnl_unavailable`, every BUY rejected, reducing SELLs still allowed. Never
+  substitute 0: a zero basis turns the whole fill into profit. 25 Nov is the reference
+  case - buy 1 @ 702.075, sell 1 @ 699.31, and the position row afterwards is
+  `qty 0 / cost_price 0`, so only the same-day buy provides a basis.
 - **Cross-check.** When a previous close is labelled `session_close` (or comes from a
   `nav_history` row dated before today), the guard also computes
   `net_assets − previous close total assets`. If
