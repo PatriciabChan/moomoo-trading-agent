@@ -13,8 +13,8 @@ depends on the 27 Nov session or on a change scheduled for 26–27 Nov; **missin
 | Log of trading decisions | `logs/decisions.md` (one line per action, live); `logs/decisions.jsonl` (structured, live plus reconstructed lines); per-call archives in `logs/runs/` | done |
 | Trade fills and results | Orders 3311558 (BUY 702.075) and 3311719 (SELL 699.31) in `logs/decisions.md`; day P&L −$4.76 in `logs/decisions.jsonl`; dashboard header and equity curve; deck slide 8. Results for 27 Nov appended 28 Nov | done |
 | Demo: what worked, what failed and why | `reports/lessons-learned.md`; deck slide 9 (top five failures and fixes) | done |
-| Dashboard: positions, P&L, equity curve, open orders, drawdown, decision log | `dashboard/app.py`; panel-to-source map in `dashboard/README.md`; screenshot `reports/dashboard.png` (26 Nov 02:21 SGT) | done |
-| Evidence of automation (schedule runs, channel output) | `agents/SCHEDULES.md`, `agents/schedules-*.json`, 9 archived runs in `logs/runs/`, dashboard Automation panel (`reports/deck/automation-panel.png`). Channel output is not live yet: the Slack post is built into `skills/decision-logger` but the schedules' `sinks` are empty and no `SLACK_WEBHOOK_URL` is set | pending Friday |
+| Dashboard: positions, P&L, equity curve, open orders, drawdown, decision log | `dashboard/app.py`; panel-to-source map in `dashboard/README.md`; screenshot `reports/dashboard.png` (30 Nov 23:24 SGT) | done |
+| Evidence of automation (schedule runs, channel output) | `agents/SCHEDULES.md`, `agents/schedules-*.json`, 15 archived runs in `logs/runs/`, dashboard Automation panel (`reports/deck/automation-panel.png`). Channel output is not live yet: the Slack post is built into `skills/decision-logger` but the schedules' `sinks` are empty and no `SLACK_WEBHOOK_URL` is set | pending Friday |
 | Exact agent/skill versions used for the final submission | `agents/VERSIONS.md` records the three 26 Nov version ids and zip SHA-256. The template snapshot still pins the superseded 25 Nov ids, so the pin update is still owed | pending Friday |
 | Optional: short screen recording of the dashboard | not recorded | missing |
 
