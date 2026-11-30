@@ -10,3 +10,8 @@
 - 2026-11-25 12:00 ET | srun_310519da4c6f0dabc8915b7f | MONITOR_OK | no action | positions: 0 held; day P&L -2.77 | reconstructed from run record | acct ****9807
 - 2026-11-25 12:30 ET | srun_18c69b2ac7075b785b360738 | MONITOR_OK | no action | positions: 0 held; day P&L not reported | reconstructed from run record | acct ****9807
 - 2026-11-25 13:00 ET | srun_acff90c476c9d468903b80ac | MONITOR_OK | no action | positions: 0 held; day P&L -4.76 | reconstructed from run record | acct ****9807
+- 2026-11-25 13:30 ET | srun_d3b510ff9c602c07d2776751 | MONITOR_OK | no action | positions: 0 held; day P&L -4.76 | reconstructed from run record | acct ****9807
+- 2026-11-25 14:00 ET | srun_17ce4d8b63592ffbf9cbf126 | MONITOR_OK | no action | positions: 0 held; day P&L not reported | reconstructed from run record | acct ****9807
+- 2026-11-25 14:30 ET | srun_64508c0fc610f0ec85c81913 | MONITOR_OK | no action | positions: 0 held; day P&L not reported | reconstructed from run record | acct ****9807
+- 2026-11-25 15:00 ET | srun_030c68ffc6de45f2de17f930 | MONITOR_OK | no action | positions: 0 held; day P&L -2.77 | reconstructed from run record | acct ****9807
+- 2026-11-25 15:30 ET | srun_af5e2ac5efcc1d68cbf32085 | MONITOR_OK | no action | positions: 0 held; day P&L -2.77 | reconstructed from run record | acct ****9807
